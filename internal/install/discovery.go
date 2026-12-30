@@ -20,11 +20,11 @@ import (
 // whose parent directory differs from the name declared in front matter.
 type aliasIndex map[string]map[string]string
 
-func (idx aliasIndex) check(home *os.Root, e *Entry) error {
-	roots := []string{e.Tool.Root()}
+func (idx aliasIndex) check(home *os.Root, e *Entry, profiles Profiles) error {
+	roots := []string{profiles.SkillRoot(e.Tool)}
 	switch e.Tool {
 	case adapters.Codex:
-		roots = append(roots, ".codex/skills")
+		roots = append(roots, profiles.profile(e.Tool)+"/skills")
 	case adapters.Cursor:
 		roots = append(roots, adapters.Codex.Root(), adapters.Claude.Root(), ".codex/skills")
 	}

@@ -17,10 +17,11 @@ func parents(name string, visit func(string)) {
 }
 
 // Never pass a directory from a local state file directly to rmdir.
-func validateDirs(c skills.Catalog, dirs []string) error {
+func validateDirs(c skills.Catalog, dirs []string, profiles Profiles) error {
 	valid := map[string]bool{}
 	add := func(name string) { parents(name, func(d string) { valid[d] = true }) }
 	add(managerPath())
+	add(activation().name)
 	for _, file := range commandFiles() {
 		add(file.name)
 	}
@@ -29,18 +30,18 @@ func validateDirs(c skills.Catalog, dirs []string) error {
 	for _, t := range adapters.Tools {
 		add(marker(t, "core"))
 		for _, s := range c.Skills {
-			name := path.Join(t.Root(), s.Name, "SKILL.md")
+			name := path.Join(profiles.SkillRoot(t), s.Name, "SKILL.md")
 			if t == adapters.Codex {
-				name = path.Join(t.Root(), s.Name, "agents", "openai.yaml")
+				name = path.Join(profiles.SkillRoot(t), s.Name, "agents", "openai.yaml")
 			}
 			add(name)
 		}
-		for _, f := range guidanceFiles("", c.Version, methods[t]) {
+		for _, f := range profiles.guidance("", c.Version, methods[t]) {
 			add(f.name)
 		}
 	}
 	for _, dir := range dirs {
-		if !valid[dir] {
+		if !valid[dir] || profiles.anchor(dir) {
 			return fmt.Errorf("未知的目录登记 %q", dir)
 		}
 	}
@@ -79,6 +80,9 @@ func (b *batch) directories(c skills.Catalog, reg inventory, s *state, keep bool
 	mark := func(name string) { parents(name, func(dir string) { retained[dir] = true }) }
 	if keep {
 		mark(managerPath())
+		if s.Session {
+			mark(activation().name)
+		}
 		if entry, ok := commandFiles()[s.CommandMode]; ok {
 			mark(entry.name)
 		}
@@ -90,7 +94,7 @@ func (b *batch) directories(c skills.Catalog, reg inventory, s *state, keep bool
 				continue
 			}
 			for _, skill := range c.InPack(k.pack) {
-				dir := path.Join(k.tool.Root(), skill.Name)
+				dir := path.Join(b.profiles.SkillRoot(k.tool), skill.Name)
 				mark(path.Join(dir, "SKILL.md"))
 				if k.tool == adapters.Codex {
 					mark(path.Join(dir, "agents", "openai.yaml"))
@@ -98,7 +102,7 @@ func (b *batch) directories(c skills.Catalog, reg inventory, s *state, keep bool
 			}
 		}
 		for _, method := range s.Guidance {
-			for _, f := range guidanceFiles(b.root.Name(), s.Version, method) {
+			for _, f := range b.profiles.guidance(b.root.Name(), s.Version, method) {
 				mark(f.name)
 			}
 		}

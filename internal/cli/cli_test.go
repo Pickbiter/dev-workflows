@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -69,7 +70,7 @@ func TestNonMutatingCommands(t *testing.T) {
 		t.Fatal("missing version")
 	}
 	preview := query(t, 0, "install", "--tool", "codex", "--dry-run")
-	if !preview.DryRun || preview.Applied || len(preview.Plan.Entries) != 1 || preview.Plan.Count != 12 {
+	if !preview.DryRun || preview.Applied || len(preview.Plan.Entries) != 1 || preview.Plan.Count != 13 {
 		t.Fatal(preview)
 	}
 	if !strings.Contains(call(t, 0, "install", "--tool", "claude-code", "--dry-run"), "~/.claude/skills/report-progress/SKILL.md") {
@@ -126,7 +127,7 @@ func TestListPackFiltersPlansAndAvailableSkillsTogether(t *testing.T) {
 func TestListedContextMatchesPortableInstall(t *testing.T) {
 	home := sandbox(t)
 	list := query(t, 0, "list")
-	if list.Version != "0.1.4" {
+	if list.Version != "0.1.5" {
 		t.Fatal("unexpected release", list.Version)
 	}
 	for _, client := range []struct{ name, root string }{
@@ -158,9 +159,10 @@ func TestAllClientsAndDoctor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	fakePrograms(t, home, "claude", "codex", "cursor")
 	args := []string{"install", "--scope", "user", "--tool", "all", "--pack", "all"}
 	r := query(t, 0, args...)
-	if !r.Applied || len(r.Clients) != 3 || len(r.Plan.Entries) != 15 || r.Plan.Count != 62 {
+	if !r.Applied || len(r.Clients) != 3 || len(r.Plan.Entries) != 15 || r.Plan.Count != 63 {
 		t.Fatalf("bad installation %+v", r)
 	}
 	for _, e := range r.Plan.Entries {
@@ -203,6 +205,7 @@ func TestDefaultDoctorChecksOnlyRegisteredTools(t *testing.T) {
 	if len(r.Plan.Entries) != 3 || r.Plan.Entries[0].Tool != "codex" {
 		t.Fatal("unexpected clients")
 	}
+	fakePrograms(t, home, "claude")
 	query(t, 1, "doctor", "--tool", "all")
 	query(t, 1, "doctor", "--tool", "codex", "--pack", "product")
 	empty(t, ".")
@@ -304,4 +307,17 @@ func TestExplicitToolAndBadHome(t *testing.T) {
 		query(t, 1, "install", "--tool", "codex")
 	}
 	empty(t, ".")
+}
+
+func fakePrograms(t *testing.T, home string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		writeLocal(t, home, "bin/"+name, []byte("fixture"))
+		if err := os.Chmod(filepath.Join(home, "bin", name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

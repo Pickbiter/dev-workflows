@@ -13,14 +13,18 @@ import (
 // Files and registrations can be checked offline. Neither client discovery
 // nor a model's skill choice can be inferred from a successful file check.
 type verification struct {
-	Tool     adapters.Tool `json:"tool"`
-	Verified int           `json:"verifiedSkills"`
-	Total    int           `json:"expectedSkills"`
-	Guidance string        `json:"guidance"`
-	Runtime  string        `json:"runtime"`
+	Tool       adapters.Tool `json:"tool"`
+	Verified   int           `json:"verifiedSkills"`
+	Total      int           `json:"expectedSkills"`
+	Added      int           `json:"addedSkills"`
+	Updated    int           `json:"updatedSkills"`
+	Preserved  int           `json:"preservedSkills"`
+	Registered int           `json:"registeredSkills"`
+	Guidance   string        `json:"guidance"`
+	Runtime    string        `json:"runtime"`
 }
 
-func verificationFor(p install.Plan) []verification {
+func verificationFor(p install.Plan, c skills.Catalog, actions []install.Entry) []verification {
 	var rows []verification
 	for _, t := range adapters.Tools {
 		v := verification{Tool: t, Runtime: "unverified", Guidance: "off"}
@@ -31,6 +35,26 @@ func verificationFor(p install.Plan) []verification {
 			v.Total += len(e.Skills)
 			if e.State == "ok" {
 				v.Verified += len(e.Skills)
+			}
+		}
+		for _, pack := range p.Registered[t] {
+			count := len(c.InPack(pack))
+			v.Registered += count
+			if !slices.ContainsFunc(p.Entries, func(e install.Entry) bool { return e.Tool == t && e.Pack == pack }) {
+				v.Preserved += count
+			}
+		}
+		for _, action := range actions {
+			if action.Tool != t {
+				continue
+			}
+			switch action.State {
+			case "installed":
+				if action.Repair == "" {
+					v.Added += len(action.Skills)
+				}
+			case "updated":
+				v.Updated += len(action.Skills)
 			}
 		}
 		for _, g := range p.Guidance {
@@ -84,7 +108,13 @@ func (r result) summary(w io.Writer) {
 				}
 			}
 		}
-		fmt.Fprintf(w, "  %-12s %d/%d 项技能 · 协作约定%s\n", v.Tool, v.Verified, v.Total, status)
+		fmt.Fprintf(w, "  %-12s 本次复核 %d/%d 项技能 · 协作约定%s\n", v.Tool, v.Verified, v.Total, status)
+		if r.Command != "doctor" {
+			fmt.Fprintf(w, "    新增 %d · 更新 %d · ", v.Added, v.Updated)
+		} else {
+			fmt.Fprint(w, "    ")
+		}
+		fmt.Fprintf(w, "保留未选 %d · 已登记总计 %d 项技能\n", v.Preserved, v.Registered)
 	}
 	if r.Error != "" || r.Command == "doctor" {
 		return

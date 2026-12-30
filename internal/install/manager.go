@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -24,16 +25,24 @@ const (
 	previousPath = baseDir + "/previous.json"
 )
 
-// The first hash per platform is the original 0.1.3 ZIP executable.
+// The first hash per platform is the original release ZIP executable.
 // The two others are clean Go 1.25.4 -trimpath -buildvcs=false builds
 // with CGO_ENABLED=0 and 1. Never restore a binary on local metadata alone.
 //
 //go:embed managers013.json
 var managerPins013 []byte
 
+//go:embed managers014.json
+var managerPins014 []byte
+
 func previousManager(hash string) bool {
+	return pinnedManager("0.1.3", hash) || pinnedManager("0.1.4", hash)
+}
+
+func pinnedManager(version, hash string) bool {
+	data := map[string][]byte{"0.1.3": managerPins013, "0.1.4": managerPins014}[version]
 	var pins map[string][]string
-	return json.Unmarshal(managerPins013, &pins) == nil && slices.Contains(pins[runtime.GOOS+"-"+runtime.GOARCH], hash)
+	return json.Unmarshal(data, &pins) == nil && slices.Contains(pins[runtime.GOOS+"-"+runtime.GOARCH], hash)
 }
 
 type Manager struct {
@@ -45,6 +54,7 @@ type Manager struct {
 	Entry       string `json:"entry,omitempty"`
 	Mode        string `json:"commandMode,omitempty"`
 	Hint        string `json:"hint,omitempty"`
+	Activation  string `json:"activation,omitempty"`
 	EntryAction string `json:"entryAction,omitempty"`
 }
 
@@ -57,8 +67,10 @@ type state struct {
 	Packs    map[Tool][]string `json:"packs"`
 	Dirs     []string          `json:"createdDirectories,omitempty"`
 	// Keep omitempty at the end to round-trip the signed-off 0.1.3 format.
-	CommandMode   string `json:"commandMode,omitempty"`
-	CursorVersion string `json:"cursorVersion,omitempty"`
+	CommandMode   string   `json:"commandMode,omitempty"`
+	CursorVersion string   `json:"cursorVersion,omitempty"`
+	Session       bool     `json:"session,omitempty"`
+	Profiles      Profiles `json:"profiles,omitempty"`
 }
 
 type envelope struct {
@@ -83,7 +95,7 @@ func decode(raw []byte, v any) error {
 }
 
 func validStateVersion(c skills.Catalog, version string) bool {
-	return version == c.Version || (c.Version == "0.1.4" && version == "0.1.3")
+	return version == c.Version || (c.Version == "0.1.5" && (version == "0.1.3" || version == "0.1.4"))
 }
 
 func readState(c skills.Catalog, raw []byte) (state, error) {
@@ -100,7 +112,10 @@ func readState(c skills.Catalog, raw []byte) (state, error) {
 	if s.CommandMode != "" && (s.Version == "0.1.3" || !validCommandMode(s.CommandMode)) {
 		return s, fmt.Errorf("未知的管理命令入口")
 	}
-	if s.CursorVersion != "" && (s.Guidance[adapters.Cursor] != "local-plugin" || s.CursorVersion != "0.1.3" || s.Version != "0.1.4") {
+	if s.Session != (s.Version == "0.1.5" && s.CommandMode != "off") {
+		return s, fmt.Errorf("未知的终端启用文件")
+	}
+	if s.CursorVersion != "" && (s.Guidance[adapters.Cursor] != "local-plugin" || !validStateVersion(c, s.CursorVersion) || s.CursorVersion >= s.Version) {
 		return s, fmt.Errorf("未知的 Cursor 插件版本")
 	}
 	for t, mode := range s.Guidance {
@@ -118,7 +133,15 @@ func readState(c skills.Catalog, raw []byte) (state, error) {
 			}
 		}
 	}
-	if err := validateDirs(c, s.Dirs); err != nil {
+	if err := s.Profiles.valid(); err != nil {
+		return s, err
+	}
+	for t := range s.Profiles {
+		if s.Version != "0.1.5" || len(s.Packs[t]) == 0 {
+			return s, fmt.Errorf("配置目录缺少对应的安装登记")
+		}
+	}
+	if err := validateDirs(c, s.Dirs, s.Profiles); err != nil {
 		return s, err
 	}
 	return s, nil
@@ -142,7 +165,7 @@ func managerInfo(home *os.Root) *Manager {
 	name := filepath.Join(home.Name(), managerPath())
 	m := &Manager{Path: managerPath(), Status: "absent"}
 	m.OnPath = onPath(filepath.Dir(name))
-	if found, err := exec.LookPath("dev-workflows"); err == nil && filepath.Clean(found) != name {
+	if found, err := exec.LookPath("dev-workflows"); (err == nil || errors.Is(err, exec.ErrDot)) && filepath.Clean(found) != name {
 		a, ae := os.Stat(found)
 		b, be := os.Stat(name)
 		if ae == nil && be == nil && os.SameFile(a, b) {
@@ -214,7 +237,7 @@ func (p *Plan) manager(s *state, want bool) error {
 	if hashOf(prev) != s.Manager || !sameMode(prev.Mode, 0700) {
 		return fmt.Errorf("%s 缺失、被改动或不可执行，保留原状", m.Path)
 	}
-	if s.Version != p.catalog.Version && (cmd == "update" || cmd == "uninstall" && !want) && !previousManager(s.Manager) {
+	if s.Version != p.catalog.Version && (cmd == "update" || cmd == "uninstall" && !want) && !pinnedManager(s.Version, s.Manager) {
 		return fmt.Errorf("无法核对旧管理器的构建来源，保留原文件。请使用原版管理器核对或卸载后重新安装")
 	}
 	if s.Version != p.catalog.Version && cmd == "update" {

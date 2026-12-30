@@ -196,7 +196,11 @@ func TestSuggestedCommandsUseWorkingLocations(t *testing.T) {
 	for _, f := range []string{".codex/AGENTS.md", ".claude/rules/dev-workflows.md"} {
 		writeLocal(t, home, f, []byte("keep"))
 	}
-	containsAll(t, call(t, 0, "list"), local+"doctor")
+	list := call(t, 0, "list")
+	containsAll(t, list, "把本次命令中的 list 换成 doctor", "任意目录运行 dev-workflows doctor", local+"doctor")
+	if strings.Contains(list, "请在解压目录运行") {
+		t.Fatal("list must not require the unpacked directory")
+	}
 	containsAll(t, call(t, 0, "setup", "--tool", "codex", "--dry-run"), local+"guidance")
 	query(t, 0, "setup", "--tool", "cursor", "--yes")
 	out := call(t, 0, "setup", "--tool", "codex", "--tool", "claude-code", "--yes")
@@ -220,4 +224,29 @@ func TestSuggestedCommandsUseWorkingLocations(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	writeLocal(t, home, standaloneProgress, []byte("local edit"))
 	containsAll(t, call(t, 1, "install", "--tool", "cursor"), local+"update --dry-run")
+}
+
+func TestRelativePathEntryCannotBeDisplaced(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix PATH")
+	}
+	home := sandbox(t)
+	bin := filepath.Join(home, "bin")
+	if err := os.Mkdir(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("dev-workflows", []byte("keep"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":.")
+	r := query(t, 0, "install", "--manager-only", "--dry-run")
+	if !r.Plan.Manager.Shadowed || r.Plan.Manager.Entry != "" {
+		t.Fatal(r.Plan.Manager)
+	}
+	t.Setenv("PATH", filepath.Join(home, ".local/bin")+":.")
+	query(t, 1, "install", "--manager-only")
+	empty(t, bin)
+	if data, err := os.ReadFile("dev-workflows"); err != nil || string(data) != "keep" {
+		t.Fatal(err)
+	}
 }

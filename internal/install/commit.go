@@ -73,6 +73,9 @@ func (p Plan) commit(home *os.Root) error {
 		return err
 	}
 	defer unlock()
+	if err := b.profiles.verify(home); err != nil {
+		return err
+	}
 	pending, err := readImage(home, pendingPath)
 	if err != nil {
 		return err

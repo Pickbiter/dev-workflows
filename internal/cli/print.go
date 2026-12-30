@@ -31,7 +31,9 @@ func (r result) print(w io.Writer) {
 			n += len(names)
 		}
 		fmt.Fprintf(w, "本次列出 %d 个可用技能。另有 %d 项计划，未开放。\n", len(r.Catalog), n)
-		fmt.Fprintf(w, "查看已安装版本与文件状态，请在解压目录运行 %s。\n", install.BundleCommand("doctor"))
+		fmt.Fprintln(w, "核对已安装版本与文件状态时，把本次命令中的 list 换成 doctor。")
+		fmt.Fprintln(w, "  若已启用短命令，可在任意目录运行 dev-workflows doctor")
+		fmt.Fprintln(w, "  直接使用解压包，在解压目录运行 "+install.BundleCommand("doctor"))
 		return
 	}
 	fmt.Fprintf(w, "用户级 · %s\n", r.Home)
@@ -43,7 +45,7 @@ func (r result) print(w io.Writer) {
 		}
 		fmt.Fprintf(w, "%-12s %s\n", client.Tool, hint)
 		if client.CustomProfile != "" {
-			fmt.Fprintf(w, "  %s 指向自定义目录，仅核对标准位置。\n", client.CustomProfile)
+			profileHint(w, client, r.Plan)
 		}
 	}
 	if r.Plan == nil {
@@ -85,11 +87,8 @@ func (r result) print(w io.Writer) {
 	}
 	if m := r.Plan.Manager; m != nil {
 		printManager(w, *m, r.DryRun)
-		if m.Status == "absent" && r.Command == "doctor" && len(r.Plan.Entries) > 0 {
-			fmt.Fprintf(w, "  可在目标版本解压目录运行 %s 预览原地升级。\n", install.BundleCommand("update --dry-run"))
-		}
-		if m.Status == "installed" && m.Version != "" && m.Version != r.Version {
-			fmt.Fprintf(w, "  已装管理器为 %s。请在新包解压目录运行 %s。\n", m.Version, install.BundleCommand("update --dry-run"))
+		if r.Status == "outdated" {
+			fmt.Fprintf(w, "  已登记旧版本。请在新包解压目录运行 %s。\n", install.BundleCommand("update --dry-run"))
 		}
 	}
 	if len(r.Plan.Optimizations) > 0 && r.Command != "optimize" {
@@ -127,6 +126,9 @@ func (r result) print(w io.Writer) {
 		fmt.Fprintln(w, msg)
 	}
 	if r.DryRun {
+		if r.Command == "optimize" && r.Plan.Removed > 0 {
+			fmt.Fprintf(w, "整理后 Cursor 将复用已核对的共享技能，拟移除 %d 个独立文件。\n", r.Plan.Removed)
+		}
 		labels := map[string]string{"create": "+", "replace": "~", "remove": "-"}
 		for _, change := range r.Plan.Changes {
 			fmt.Fprintf(w, "  %s ~/%s\n", labels[change.Action], change.Path)
@@ -169,7 +171,7 @@ func clientHint(c adapters.Client) string {
 		}
 		return "未检测到客户端，可手动指定目标"
 	}
-	what := map[string]string{"cli": "CLI", "bundled-cli": "内置 CLI", "profile": "仅检测到配置目录", "application": "本地应用"}[c.Kind]
+	what := map[string]string{"cli": "CLI", "bundled-cli": "内置 CLI", "profile": "仅检测到配置目录，未确认程序，可手动选择", "application": "本地应用"}[c.Kind]
 	if c.Version != "" {
 		what += " " + c.Version
 	}
@@ -205,5 +207,17 @@ func printManager(w io.Writer, m install.Manager, preview bool) {
 			fmt.Fprintln(w, "  保留现有 PATH。技能可独立使用。可复制下方命令检查安装。")
 		}
 		fmt.Fprintln(w, "  "+m.Command("doctor"))
+		if !preview && !m.Shadowed && m.Activation != "" {
+			fmt.Fprintln(w, "  如当前或新终端找不到短命令，单独执行以下命令，仅对该终端生效")
+			fmt.Fprintln(w, "  "+m.SourceCommand())
+		}
+	}
+}
+
+func profileHint(w io.Writer, cl adapters.Client, p *install.Plan) {
+	if p != nil && p.Profiles[cl.Tool] != "" {
+		fmt.Fprintf(w, "    %s · 自定义配置 ~/%s · 技能 ~/%s\n", cl.CustomProfile, p.Profiles[cl.Tool], cl.Root)
+	} else {
+		fmt.Fprintf(w, "    %s 指向自定义目录。标准位置为 ~/%s，不能确认当前配置会加载。\n", cl.CustomProfile, cl.Root)
 	}
 }

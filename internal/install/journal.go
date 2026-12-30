@@ -3,6 +3,7 @@ package install
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -19,6 +20,7 @@ type undoLog struct {
 	Token         string   `json:"token,omitempty"`
 	Targets       []target `json:"targets,omitempty"`
 	GuidanceTools []Tool   `json:"guidanceTools,omitempty"`
+	Profiles      Profiles `json:"profiles,omitempty"`
 }
 
 type target struct {
@@ -27,7 +29,7 @@ type target struct {
 }
 
 func (b *batch) encodePending() []byte {
-	return encode(undoLog{Format: 1, Command: b.command, Steps: b.steps, Created: b.created, Token: b.token})
+	return encode(undoLog{Format: 1, Profiles: b.profiles, Command: b.command, Steps: b.steps, Created: b.created, Token: b.token})
 }
 
 type pins map[string]map[string]bool
@@ -42,7 +44,7 @@ func (m pins) add(name, hash string) {
 // Neither an edited journal nor a forged relative path can turn recovery
 // into a general-purpose file writer. Rebuild the finite set of targets,
 // including every historical receipt, from the executable.
-func allowedFiles(home string, c skills.Catalog) pins {
+func (profiles Profiles) allowedFiles(home string, c skills.Catalog) pins {
 	m := pins{managerPath(): {}, statePath: {}, previousPath: {}}
 	add := func(f file) { m.add(f.name, digest(f.data)) }
 	for _, t := range adapters.Tools {
@@ -51,13 +53,19 @@ func allowedFiles(home string, c skills.Catalog) pins {
 				if t != src && (t != adapters.Cursor || src == adapters.Cursor) {
 					continue
 				}
-				files, r := payload(c, t, src, pack)
+				if src != t && !profiles.shareable(src) {
+					continue
+				}
+				files, r := profiles.payload(c, t, src, pack)
 				add(r)
 				for _, f := range files {
 					add(f)
 				}
 				if t != src {
 					add(binding(t, src, pack))
+				}
+				if !profiles.shareable(src) {
+					continue
 				}
 				for version := range legacy {
 					rec, old := oldReceipt(version, t, src, pack, files)
@@ -70,12 +78,13 @@ func allowedFiles(home string, c skills.Catalog) pins {
 		}
 	}
 	for _, method := range []string{"agents-md", "user-rule", "local-plugin", "session-start"} {
-		for _, version := range []string{c.Version, "0.1.3"} {
-			for _, f := range guidanceFiles(home, version, method) {
+		for _, version := range []string{c.Version, "0.1.4", "0.1.3"} {
+			for _, f := range profiles.guidance(home, version, method) {
 				add(f)
 			}
 		}
 	}
+	add(activation())
 	for _, f := range commandFiles() {
 		add(f)
 	}
@@ -90,7 +99,10 @@ func loadLog(home *os.Root, c skills.Catalog, raw []byte, pending bool) (undoLog
 	if log.Format != 1 || len(log.Steps) == 0 || !slices.Contains([]string{"install", "uninstall", "update", "optimize", "rollback"}, log.Command) || (!pending && log.Command != "update" && log.Command != "optimize") {
 		return log, fmt.Errorf("不支持的恢复记录")
 	}
-	if err := validateDirs(c, log.Created); err != nil {
+	if err := log.Profiles.verify(home); err != nil {
+		return log, err
+	}
+	if err := validateDirs(c, log.Created, log.Profiles); err != nil {
 		return log, err
 	}
 	for _, t := range log.Targets {
@@ -106,7 +118,7 @@ func loadLog(home *os.Root, c skills.Catalog, raw []byte, pending bool) (undoLog
 	if (pending && (len(log.Token) != 26 || strings.Trim(log.Token, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "")) || (!pending && log.Token != "") {
 		return log, fmt.Errorf("恢复记录的临时文件标识无效")
 	}
-	valid := allowedFiles(home.Name(), c)
+	valid := log.Profiles.allowedFiles(home.Name(), c)
 	seen := map[string]bool{}
 	newParents := map[string]bool{}
 	for _, d := range log.Steps {
@@ -126,6 +138,10 @@ func loadLog(home *os.Root, c skills.Catalog, raw []byte, pending bool) (undoLog
 			return log, fmt.Errorf("%s 文件模式无效", d.Path)
 		}
 		switch d.Path {
+		case activation().name:
+			if (d.Before != nil && (!sameMode(d.Before.Mode, 0600) || !valid[d.Path][hashOf(d.Before)])) || (d.After != "" && (!sameMode(d.AfterMode, 0600) || !valid[d.Path][d.After])) {
+				return log, fmt.Errorf("终端启用文件校验失败")
+			}
 		case statePath:
 			if d.Before != nil {
 				if _, err := readState(c, d.Before.Data); err != nil {
@@ -168,7 +184,7 @@ func (p *Plan) checkpoint(prev *image) error {
 		return nil
 	}
 	if b.command == "update" || b.command == "optimize" {
-		log := undoLog{Format: 1, Command: b.command, Steps: b.steps, Created: b.created}
+		log := undoLog{Format: 1, Profiles: b.profiles, Command: b.command, Steps: b.steps, Created: b.created}
 		for _, e := range p.Entries {
 			log.Targets = append(log.Targets, target{e.Tool, e.Pack})
 		}
@@ -287,6 +303,9 @@ func (p *Plan) knownManager(hash string) bool {
 // somebody else. Do not replay old directory ownership over such changes.
 func (p *Plan) rollbackTarget(log *undoLog, current state) error {
 	b := p.batch
+	if !maps.Equal(current.Profiles, log.Profiles) {
+		return fmt.Errorf("回滚快照的配置目录与当前登记不一致")
+	}
 	wanted := current
 	if log.Command == "optimize" {
 		// The reverse transaction verifies the standalone layout after
@@ -323,6 +342,9 @@ func (p *Plan) rollbackTarget(log *undoLog, current state) error {
 		if err != nil {
 			return err
 		}
+		if !maps.Equal(s.Profiles, current.Profiles) {
+			return fmt.Errorf("不能通过回滚切换配置目录")
+		}
 		wanted = s
 	}
 	for _, t := range log.GuidanceTools {
@@ -330,13 +352,13 @@ func (p *Plan) rollbackTarget(log *undoLog, current state) error {
 		if method == "" || method == "blocked" {
 			continue
 		}
-		files := guidanceFiles(b.root.Name(), wanted.guidanceVersion(t), method)
+		files := b.profiles.guidance(b.root.Name(), wanted.guidanceVersion(t), method)
 		owned := current.Guidance[t] == method
-		if err := availableGuidance(b.root, t, method, owned, files); err != nil {
+		if err := b.profiles.availableGuidance(b.root, t, method, owned, files); err != nil {
 			return fmt.Errorf("无法还原 %s 协作约定（%w）", t, err)
 		}
 		if method == "agents-md" {
-			if err := b.guard(overridePath, ""); err != nil {
+			if err := b.guard(b.profiles.override(), ""); err != nil {
 				return err
 			}
 		}

@@ -37,6 +37,15 @@ func TestDiscoverKnownClientsOutsidePATH(t *testing.T) {
 			if err := os.WriteFile(path, []byte(`{"version":"3.5"}`), 0700); err != nil {
 				t.Fatal(err)
 			}
+			if tt.platform == "darwin" && tt.tool == Cursor {
+				bin := filepath.Join(home, "Applications/Cursor.app/Contents/MacOS/Cursor")
+				if err := os.MkdirAll(filepath.Dir(bin), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(bin, []byte("cursor"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
 			got := detect(home, tt.tool, tt.platform, t.TempDir())
 			if !got.Detected || got.Kind != tt.kind || got.Evidence == "" || got.Selected {
 				t.Fatalf("%+v", got)

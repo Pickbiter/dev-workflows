@@ -195,6 +195,17 @@ def main():
             wrong = [name for name in sorted(expected) if found[name] != 1]
             check(not wrong, f"{label} 缺失或重复 {wrong}")
             print(f"PASS · {version} · 原生清单包含 {len(expected)} 个唯一入口")
+            with tempfile.TemporaryDirectory(prefix="workflow-profile-") as separate:
+                custom = isolated_env(Path(separate).resolve())
+                tool, key = ("codex", "CODEX_HOME") if label == "Codex" else ("claude-code", "CLAUDE_CONFIG_DIR")
+                folder = Path(custom["HOME"]) / "profiles" / (tool + " work")
+                folder.mkdir(parents=True, mode=0o700)
+                custom[key] = str(folder)
+                subprocess.run([binary, "setup", "--tool", tool, "--profile-mode", "custom", "--yes"],
+                               env=custom, cwd=project, check=True, stdout=subprocess.DEVNULL, timeout=20)
+                active = Counter(discover(client, project, custom, **kwargs))
+                check(all(active[name] == 1 for name in expected), f"{label} 自定义配置目录入口异常")
+                print(f"PASS · {label} · 自定义 {key} · {len(expected)} 个唯一入口")
         print("MANUAL · Cursor 菜单、三工具的自动选择及实际业务执行需另行验收")
         check(not any(project.iterdir()), "空项目产生了文件")
 

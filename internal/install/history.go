@@ -22,8 +22,9 @@ var legacy = func() map[string]map[string]string {
 		panic(err)
 	}
 	m["0.1.0"] = m["0.1.1"]
-	// 0.1.3 added the manager, but kept the 0.1.2 skill payload.
+	// The last two releases kept the 0.1.2 skill payload.
 	m["0.1.3"] = m["0.1.2"]
+	m["0.1.4"] = m["0.1.2"]
 	return m
 }()
 
@@ -61,7 +62,7 @@ func (b *planner) historical(t, src Tool, pack string, files []file, current fil
 	if header.Version == b.catalog.Version {
 		return files, current, b.catalog.Version, nil
 	}
-	if legacy[header.Version] == nil {
+	if legacy[header.Version] == nil || !b.profiles.shareable(src) {
 		return nil, current, "", fmt.Errorf("%s 登记损坏或版本未知，保留原状", current.name)
 	}
 	r, old := oldReceipt(header.Version, t, src, pack, files)

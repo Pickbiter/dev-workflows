@@ -102,7 +102,7 @@ func TestManagerAndDefaultGuidanceRoundTrip(t *testing.T) {
 	preview := query(t, 0, append(args, "--dry-run")...)
 	sameTree(t, home, before)
 	got := query(t, 0, args...)
-	if !reflect.DeepEqual(preview.Plan.Changes, got.Plan.Changes) || got.Plan.Count != 62 || got.Plan.Manager.OnPath || got.Plan.Manager.Status != "installed" {
+	if !reflect.DeepEqual(preview.Plan.Changes, got.Plan.Changes) || got.Plan.Count != 63 || got.Plan.Manager.OnPath || got.Plan.Manager.Status != "installed" {
 		t.Fatal("manager or preview mismatch")
 	}
 	for _, s := range got.Plan.Guidance {
@@ -144,7 +144,7 @@ func TestManagerAndDefaultGuidanceRoundTrip(t *testing.T) {
 		t.Fatal("version list missing")
 	}
 	current := tree(t, home)
-	for _, cmd := range [][]string{{"update", "--version", "0.1.4"}, {"uninstall", "--dry-run"}, args, {"doctor"}} {
+	for _, cmd := range [][]string{{"update", "--version", "0.1.5"}, {"uninstall", "--dry-run"}, args, {"doctor"}} {
 		query(t, 0, cmd...)
 		sameTree(t, home, current)
 	}
@@ -308,7 +308,7 @@ func TestIndependentManagerAndPreexistingExecutable(t *testing.T) {
 	home := sandbox(t)
 	r := query(t, 0, "install", "--manager-only", "--dry-run")
 	path := r.Plan.Manager.Path
-	if r.Plan.Count != 2 || len(r.Plan.Entries) != 0 {
+	if r.Plan.Count != 3 || len(r.Plan.Entries) != 0 {
 		t.Fatal(r.Plan)
 	}
 	empty(t, home)

@@ -20,6 +20,169 @@ def snapshot(home):
             for p in home.rglob("*")}
 
 
+
+def verify_unix_sessions(home, package, project, invoke, run, env, before):
+    """Use real shell resolution in the same process, then in a fresh one."""
+    original_path = env["PATH"]
+    env["DW_BUNDLE"] = str(package)
+    env["DW_PROJECT"] = str(project)
+    env["TERM"] = "dumb"
+    env["HISTFILE"] = os.devnull
+    for name in ("zsh", "bash"):
+        program = shutil.which(name)
+        if not program:
+            print(f"SKIP · {name} not found")
+            continue
+        flags = ["-df"] if name == "zsh" else ["--noprofile", "--norc"]
+        entry = f'source "$DW_BUNDLE/setup.{name}"'
+        env["DW_SOURCE"] = str(package / ("setup." + name))
+
+        def shell(script, data="", code=0):
+            return invoke([program, *flags, "-ic", script], data, code)
+
+        for args, data in [(" --dry-run", ""), ("", "q\n"), ("", "\n")]:
+            shell(f'{entry} --tool codex{args} && ! command -v dev-workflows', data)
+            require(snapshot(home) == before, f"{name} wrote on preview/cancel")
+        shell(f"{entry} --tool invalid", code=2)
+        require(snapshot(home) == before, f"{name} wrote on argument failure")
+        text = shell('''set -eu
+original="$PATH"
+source "$DW_SOURCE" --tool codex
+cd "$DW_PROJECT"
+type dev-workflows
+dev-workflows version
+dev-workflows list
+dev-workflows doctor
+test "$PATH" = "$original"
+source "$DW_SOURCE" --tool codex --yes
+dev-workflows doctor
+''', "y\n")
+        require("12/12" in text and f"dev-workflows {VERSION}" in text, f"{name} current shell")
+        require("任意目录运行 dev-workflows doctor" in text, f"{name} list advice after cd")
+        shell('! command -v dev-workflows')
+        text = shell('source "$HOME/.dev-workflows/shell/activate.sh" && dev-workflows doctor')
+        require("12/12" in text, f"{name} later shell")
+        installed = snapshot(home)
+        for startup, check in [("function dev-workflows { printf original; }",
+                                'test "$(dev-workflows)" = original'),
+                               ("alias dev-workflows='printf personal'",
+                                'alias dev-workflows | grep personal')]:
+            shell(f"{startup}\n{entry} --tool codex --yes\n{check}")
+            require(snapshot(home) == installed, f"{name} re-install changed files")
+        shell('source "$HOME/.dev-workflows/shell/activate.sh" && dev-workflows uninstall --yes && ! command -v dev-workflows')
+        require(snapshot(home) == before, f"{name} changed existing shell profiles")
+        shell(f"{entry} --tool codex --command-mode off --yes && ! command -v dev-workflows")
+        run("uninstall")
+        require(snapshot(home) == before, "disabled session")
+        text = shell(f"""{entry} --tool codex --yes
+"$DW_BUNDLE/dev-workflows" uninstall --yes
+dev-workflows version
+test "$?" = 127 && ! command -v dev-workflows""")
+        require("已清理当前终端的临时入口" in text and snapshot(home) == before, "stale session function")
+        print(f"PASS · {name} · same terminal, cd, PATH, cancel, aliases, later terminal, uninstall")
+        for directory in (".local/bin", "bin"):
+            target = home / directory
+            target.mkdir(mode=0o700, parents=True)
+            original = snapshot(home)
+            env["PATH"] = str(target) + os.pathsep + original_path
+            text = shell(f"{entry} --tool codex --yes && cd / && dev-workflows version")
+            require(VERSION in text and "当前终端可用" in text and "已保留现有" not in text,
+                    f"{name} installed command on PATH misreported as a conflict")
+            if directory == "bin":
+                require("~/bin/dev-workflows 转发" in text, f"{name} missing launcher confirmation")
+            require("12/12" in shell("cd / && dev-workflows doctor"), f"{name} fresh PATH")
+            run("uninstall")
+            require(snapshot(home) == original, f"{name} left PATH files")
+            target.rmdir()
+            if directory == ".local/bin":
+                target.parent.rmdir()
+            env["PATH"] = original_path
+        require(snapshot(home) == before, f"{name} cleanup")
+        print(f"PASS · {name} · independent new terminals with ~/.local/bin and ~/bin")
+
+
+def verify_console(binary, project, env, home, before):
+    """A real terminal must ask before applying, even on a pasted invocation."""
+    import pty
+    import select
+    import time
+
+    def interact(argv, exchanges):
+        master, slave = pty.openpty()
+        try:
+            with subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave,
+                                  env=env, cwd=project) as process:
+                try:
+                    limit = time.monotonic() + 35
+                    output = b""
+                    for marker, reply in exchanges:
+                        expected = marker.encode()
+                        while expected not in output:
+                            left = limit - time.monotonic()
+                            require(left > 0 and select.select([master], [], [], left)[0],
+                                    f"missing console prompt {marker!r} in {output[-300:]!r}")
+                            output += os.read(master, 65536)
+                        output = output.split(expected, 1)[1]
+                        os.write(master, reply.encode() + b"\n")
+                    # Drain the PTY until exit. Darwin may block a writer
+                    # once the console buffer fills after the last prompt.
+                    while process.poll() is None:
+                        require(time.monotonic() < limit, f"console timed out {output[-300:]!r}")
+                        if select.select([master], [], [], 0.1)[0]:
+                            output += os.read(master, 65536)
+                    require(process.returncode == 0, f"console failed {output[-300:]!r}")
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+        finally:
+            os.close(master)
+            os.close(slave)
+
+    cmd = [binary, "install", "--tool", "codex"]
+    interact(cmd, [("即将执行 install", "dev-workflows uninstall --yes")])
+    require(snapshot(home) == before, "pasted command approved changes")
+    interact(cmd, [("即将执行 install", "y")])
+    installed = snapshot(home)
+    require(installed != before, "install not confirmed")
+    interact([binary, "uninstall"], [("即将执行 uninstall", "")])
+    require(snapshot(home) == installed, "blank reply uninstalled files")
+    interact([binary, "uninstall"], [("即将执行 uninstall", "y")])
+    require(snapshot(home) == before, "console uninstall changed original files")
+    print("PASS · real terminal · cancel pasted command, confirm install, cancel and confirm uninstall")
+
+
+def verify_powershell(home, package, project, invoke, run, env, before):
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    if not shell:
+        print("SKIP · PowerShell not found")
+        return
+    env.update(DW_BUNDLE=str(package), DW_PROJECT=str(project), POWERSHELL_TELEMETRY_OPTOUT="1",
+               POWERSHELL_UPDATECHECK="Off", PSModuleAnalysisCachePath=str(project.parent / "module-cache"))
+    script = r"""
+$ErrorActionPreference = 'Stop'
+if ($HOME -ne $env:USERPROFILE) { throw "unexpected home" }
+$initial = $env:PATH
+Set-Location -LiteralPath $env:DW_BUNDLE
+. .\setup.ps1 --tool codex --dry-run
+if (Get-Command dev-workflows -ErrorAction SilentlyContinue) { throw "preview loaded a command" }
+. .\setup.ps1 --tool codex --yes
+if ($LASTEXITCODE) { throw "setup failed" }
+Set-Location -LiteralPath $env:DW_PROJECT
+$report = dev-workflows doctor --json | ConvertFrom-Json
+if ($report.verification[0].verifiedSkills -ne 12 -or $initial -ne $env:PATH) { throw "postflight" }
+function global:dev-workflows { 'original' }
+. "$HOME\.dev-workflows\shell\activate.ps1"
+if ((dev-workflows) -ne 'original') { throw "replaced function" }
+Set-Alias -Name dev-workflows -Value Get-Location
+. "$HOME\.dev-workflows\shell\activate.ps1"
+if ((Get-Command dev-workflows).CommandType -ne 'Alias') { throw "replaced alias" }
+"""
+    invoke([shell, "-NoProfile", "-NoLogo", "-NonInteractive", "-Command", script])
+    run("uninstall")
+    require(all(snapshot(home).get(f) == data for f, data in before.items()), "personal profile changed")
+    print("PASS · PowerShell · current session, PATH and existing aliases")
+
+
 def check_setup(dist, system, arch):
     path = dist / filename(system, arch)
     require(f"{sha256(path.read_bytes()).hexdigest()}  {path.name}" in (dist / "SHA256SUMS").read_text().splitlines(),
@@ -104,6 +267,12 @@ def check_setup(dist, system, arch):
         require(snapshot(home) == before, "personal files changed after sharing")
         print("PASS · copyable doctor, guidance and optimize commands outside PATH")
 
+        if system == "windows":
+            verify_powershell(home, package, project, invoke, run, env, before)
+        else:
+            verify_console(binary, project, env, home, before)
+            verify_unix_sessions(home, package, project, invoke, run, env, before)
+
         bindir = home / "bin"
         bindir.mkdir(mode=0o700)
         env["PATH"] = os.pathsep.join((str(bindir), os.defpath))
@@ -133,6 +302,9 @@ def check_setup(dist, system, arch):
                 cmd = f'. "$HOME/.{shell}rc" && dev-workflows version --json'
                 result = invoke([executable, *flags, "-c", cmd])
                 require(json.loads(result)["version"] == VERSION, f"command not available via {shell}")
+                startup = ["-di"] if shell == "zsh" else ["--noprofile", "-i"]
+                result = invoke([executable, *startup, "-c", "cd / && dev-workflows version"])
+                require(f"dev-workflows {VERSION}" in result, f"no command after {shell} startup")
                 run("uninstall")
                 require(snapshot(home) == before, f"uninstall of {shell} entry")
                 print(f"PASS · {shell} · explicitly requested command · uninstall")

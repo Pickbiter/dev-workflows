@@ -1,6 +1,7 @@
 package install
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -10,6 +11,7 @@ import (
 )
 
 type Request struct {
+	ProfileMode string
 	Command     string
 	Tools       []Tool
 	Packs       []string
@@ -52,6 +54,8 @@ func (p *Plan) prepare(req Request) error {
 		if req.Command != "recover" {
 			return fmt.Errorf("上次 %s 未完成，请在原解压目录运行 %s", log.Command, BundleCommand("recover --dry-run"))
 		}
+		b.profiles = log.Profiles
+		p.Profiles = log.Profiles
 		return p.restore(log, pending, true)
 	}
 	if req.Command == "recover" {
@@ -83,9 +87,14 @@ func (p *Plan) prepare(req Request) error {
 	}
 	reg, err := inventoryOf(home, c, s)
 	if err != nil {
+		p.Incomplete = errors.Is(err, errMissingRecord)
 		return err
 	}
+	p.Registered = reg.index(c)
 	was := reg.tools()
+	if err := p.bindProfiles(&s, req, was); err != nil {
+		return err
+	}
 	if s.Version != c.Version && req.Command != "doctor" && req.Command != "update" && req.Command != "uninstall" {
 		return fmt.Errorf("已安装 %s，请在新版解压目录运行 %s。如需回滚旧快照，请使用原版管理器", s.Version, BundleCommand("update --dry-run"))
 	}
@@ -122,7 +131,7 @@ func (p *Plan) prepare(req Request) error {
 		if err != nil {
 			return err
 		}
-		q := build(home, c, adapters.Tools, nil, true, selected)
+		q := b.profiles.build(home, c, adapters.Tools, nil, true, selected)
 		p.Entries, p.Conflicts = q.Entries, q.Conflicts
 		if p.Conflicts > 0 {
 			return nil
@@ -131,7 +140,7 @@ func (p *Plan) prepare(req Request) error {
 			return err
 		}
 	} else if !req.ManagerOnly {
-		q := build(home, c, req.Tools, req.Packs, req.Command == "doctor", nil)
+		q := b.profiles.build(home, c, req.Tools, req.Packs, req.Command == "doctor", nil)
 		p.Entries, p.Conflicts = q.Entries, q.Conflicts
 		if req.Command == "doctor" {
 			p.Count = q.Count
@@ -161,13 +170,19 @@ func (p *Plan) prepare(req Request) error {
 	managed := im != nil || req.Command == "install" || req.Command == "update"
 	p.conflict(p.manager(&s, keep && managed))
 	p.conflict(p.commandEntry(&s, req.CommandMode, keep && managed, im == nil && managed))
+	p.conflict(p.session(&s, keep && managed))
 	if req.Command == "update" && s.Version != c.Version && s.Guidance[adapters.Cursor] == "local-plugin" && !slices.Contains(req.Tools, adapters.Cursor) {
-		s.CursorVersion = s.Version
+		s.CursorVersion = s.guidanceVersion(adapters.Cursor)
 	}
 	for _, t := range req.Tools {
 		pref := req.Guidance
 		if req.Command == "install" && pref == "" && !slices.Contains(was, t) {
 			pref = "auto"
+		}
+		// keep suppresses the default auto on a new client. An empty
+		// preference retains the established state, including blocked rules.
+		if pref == "keep" {
+			pref = ""
 		}
 		if req.CodexHook && t == adapters.Codex {
 			pref = "required"
@@ -178,7 +193,7 @@ func (p *Plan) prepare(req Request) error {
 		p.conflict(p.guidance(&s, t, pref, req.CodexHook))
 	}
 	if req.Command == "doctor" && p.Conflicts == 0 && len(req.Tools) > 0 {
-		p.Optimizations = opportunities(home, c, reg, req.Packs)
+		p.Optimizations = b.profiles.opportunities(home, c, reg, req.Packs)
 	}
 	if p.Conflicts > 0 || req.Command == "doctor" {
 		return nil
@@ -187,6 +202,11 @@ func (p *Plan) prepare(req Request) error {
 		s.Version = c.Version
 	}
 	s.Packs = reg.index(c)
+	for t := range s.Profiles {
+		if len(s.Packs[t]) == 0 {
+			delete(s.Profiles, t)
+		}
+	}
 	if err := b.directories(c, reg, &s, keep && managed); err != nil {
 		return err
 	}
@@ -215,7 +235,7 @@ func (p *Plan) managePacks(reg inventory) error {
 		if reg[k] != e.Source {
 			return fmt.Errorf("%s / %s 来源异常", e.Tool, e.Pack)
 		}
-		target, record := payload(p.catalog, e.Tool, e.Source, e.Pack)
+		target, record := p.batch.profiles.payload(p.catalog, e.Tool, e.Source, e.Pack)
 		old := map[string][]byte{}
 		for _, f := range e.verify {
 			old[f.name] = f.data
@@ -275,7 +295,7 @@ func (p *Plan) validateCurrent(reg inventory, s state, log undoLog) error {
 		}
 		selected[k] = true
 	}
-	q := build(p.batch.root, p.catalog, adapters.Tools, nil, true, selected)
+	q := p.batch.profiles.build(p.batch.root, p.catalog, adapters.Tools, nil, true, selected)
 	p.Entries = q.Entries
 	for _, e := range q.Entries {
 		if e.State != "ok" && !legacyBinding(e) {
@@ -290,6 +310,9 @@ func (p *Plan) validateCurrent(reg inventory, s state, log undoLog) error {
 		return err
 	}
 	if err := check.commandEntry(&s, "", true, false); err != nil {
+		return err
+	}
+	if err := check.session(&s, true); err != nil {
 		return err
 	}
 	for _, t := range log.GuidanceTools {

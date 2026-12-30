@@ -2,19 +2,53 @@
 
 Bring 12 development skills to Codex, Claude Code and Cursor. Install once for your user account, then use the skills across repositories. Start with an idea, design an interaction, review a patch, or go straight from an approved ticket and UI design to implementation and local tests.
 
-[中文](README.md) · [Download v0.1.4](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.4) · [MIT](LICENSE)
+[中文](README.md) · [Download v0.1.5](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.5) · [MIT](LICENSE)
 
 The CLI output, skill instructions, menus and detailed guides are primarily in Chinese. You can request an English response in your prompt.
 
 ## Install
 
-1. Download a ZIP from the [release assets](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.4) for `darwin` (macOS), `windows` or `linux`. Choose `arm64` for Apple silicon or another ARM64 system, and `amd64` for x86-64. The release includes a standalone executable. The source archives require a build.
-2. Compare the ZIP's SHA-256 with the matching entry in [SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.4/SHA256SUMS). Use `shasum -a 256 FILE.zip` on macOS, `sha256sum FILE.zip` on Linux or `Get-FileHash FILE.zip -Algorithm SHA256` in PowerShell. This release has no development certificate signature or notarization.
-3. Extract the entire archive. On macOS, double-click `安装工作流.command`. On Windows, double-click `dev-workflows.exe`. Or run `./dev-workflows setup` in the extracted folder on macOS or Linux, or `.\dev-workflows.exe setup` in PowerShell.
-4. Check the clients and packs. The wizard selects detected or registered clients and all 12 skills. A profile directory can outlive the app. Use `t 1,3` to pick Codex and Cursor, `t all` to select all three even when detection misses one, or `p 4,5` for engineering and quality plus core. Type `d` for file paths. Confirm with `y` or press Enter to cancel.
-5. Check the per-client totals. Expect `12/12` for a full install. Reload Cursor and start a fresh conversation. Skills work independently of your terminal PATH.
+1. Download a ZIP from the [release assets](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.5) for `darwin` (macOS), `windows` or `linux`. Choose `arm64` for Apple silicon or another ARM64 system, and `amd64` for x86-64. The release includes a standalone executable. The source archives require a build.
+2. Save the matching [SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.5/SHA256SUMS) beside the ZIP. Use the [single checksum command for your platform and architecture](docs/quickstart.md#下载和校验). Extract the whole ZIP only after `OK`. These builds are unsigned and have no notarization.
+3. Open a terminal in the extracted folder. Run **one** of these commands to install and enable the manager in the current shell.
 
-For automation, preview with `./dev-workflows setup --tool codex --dry-run`. Replace `--dry-run` with `--yes` to apply. The original `install` command still defaults to the four core skills. If you need the manager outside the extracted folder, run `"$HOME/.local/bin/dev-workflows" doctor` or `& "$HOME\.local\bin\dev-workflows.exe" doctor` in PowerShell. Setup preserves existing profiles and PATH. It can create a launcher in an existing private `~/bin` already on PATH. Use `--command-mode off` to skip the launcher.
+**Zsh**
+
+```zsh
+source ./setup.zsh
+```
+
+**Bash**
+
+```bash
+source ./setup.bash
+```
+
+**Windows PowerShell** (include the leading dot and space)
+
+```powershell
+. .\setup.ps1
+```
+
+You can also double-click `安装工作流.command` on macOS or `dev-workflows.exe` on Windows, then choose whether to open a temporary shell. Running `./dev-workflows setup` or `.\dev-workflows.exe setup` on its own starts the wizard in a child process. Follow its activation instructions to enable the command in the parent terminal.
+
+The wizard selects clients with a detected program and all 12 skills. A leftover profile alone stays unchecked. Choose `t 1,3` for Codex and Cursor, `t 2` for Claude Code, or `t all` for all three. Choose `p 4,5` for engineering, quality and core. Use `d` for file paths. Confirm with `y` or press Enter to cancel. For a nonstandard `CODEX_HOME` or `CLAUDE_CONFIG_DIR`, choose `l custom` for an existing private directory under your home or `l standard` for the standard layout. Keep the original environment when maintaining a custom installation.
+
+Change directories and verify the manager.
+
+```sh
+dev-workflows version
+```
+
+Then check the installation.
+
+```sh
+dev-workflows doctor
+```
+
+Expect `12/12` per client for all packs. A later check of 9 skills retains the 3 unselected ones. The total stays at 12. Reload Cursor and start a fresh conversation.
+
+Your PATH, existing profiles, aliases, functions and other commands are preserved. A new terminal can find the manager via an existing PATH entry for `~/.local/bin` or a managed launcher in a private `~/bin` already on PATH. If needed, run `source "$HOME/.dev-workflows/shell/activate.sh"` in Bash or Zsh, or `. "$HOME\.dev-workflows\shell\activate.ps1"` in PowerShell. In case of a name conflict use `"$HOME/.local/bin/dev-workflows" doctor` or `& "$HOME\.local\bin\dev-workflows.exe" doctor`. Skills work independently of PATH.
 
 ## Try a skill
 
@@ -34,19 +68,17 @@ Try `design-interactions` for an app's offline retry flow, `implement-feature` f
 
 ## Manage an installation
 
-For upgrades from 0.1.0 through 0.1.3, use the **newly extracted executable**. Each command below is a separate preview. Review the output and remove `--dry-run` from the one you intend to run.
+For upgrades from 0.1.0 through 0.1.4, use the **newly extracted executable**. Review the preview, then run it again without `--dry-run` to apply.
 
 ```sh
-./dev-workflows update --version 0.1.4 --dry-run
-./dev-workflows optimize --dry-run
-./dev-workflows rollback --dry-run
-./dev-workflows recover --dry-run
-./dev-workflows uninstall --scope user --dry-run
+./dev-workflows update --version 0.1.5 --dry-run
 ```
 
+Other previews include `./dev-workflows optimize --dry-run`, `./dev-workflows rollback --dry-run`, `./dev-workflows recover --dry-run` and `./dev-workflows uninstall --dry-run`. Terminal writes prompt for confirmation. `--yes` skips it. Noninteractive and JSON automation keep their previous behavior.
+
 - Updates use bundled content and keep the installed client and pack selections. Rollback covers the last effective update or optimization. Use `recover` for interrupted changes reported by `doctor`.
-- New installations try to add [session guidance](docs/session-guidance.md) where this can be done safely. Use `--guidance off` to skip it. Upgrades keep existing preferences unless you explicitly select `--guidance auto` or another mode.
-- The manager targets standard local user directories. It stops on conflicts with managed content and leaves existing personal instructions intact. Project-level installation and automatic downloads are outside the scope of this release.
+- New installations try to add [session guidance](docs/session-guidance.md) where this can be done safely. Use `--guidance keep` to skip new guidance while keeping existing rules. `--guidance off` removes unchanged managed guidance. Upgrades keep existing preferences unless you explicitly select `--guidance auto` or another mode.
+- The manager targets local user directories. It stops on conflicts with managed content and leaves existing personal instructions intact. Project-level installation and automatic downloads are outside the scope of this release.
 - Cursor rule activation needs verification in the editor. Both Windows packages have been cross-compiled and checked as archives. Native Windows execution remains unverified.
 
 If you installed Cursor first, `optimize` can replace registered standalone copies with shared packs of the same version. Preview the affected files and provider. An effective `update` or `optimize` replaces the single rollback snapshot. The ZIP includes the practice project and its Python acceptance checks.

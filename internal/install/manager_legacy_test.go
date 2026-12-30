@@ -7,17 +7,27 @@ import (
 )
 
 func TestPreviousManagerMustMatchThisPlatform(t *testing.T) {
-	var platforms map[string][]string
-	if err := json.Unmarshal(managerPins013, &platforms); err != nil || len(platforms) != 6 {
-		t.Fatal("invalid 0.1.3 manager list", err)
-	}
-	for name, hashes := range platforms {
-		if len(hashes) == 0 {
-			t.Fatal(name)
+	for version, raw := range map[string][]byte{"0.1.3": managerPins013, "0.1.4": managerPins014} {
+		var platforms map[string][]string
+		if err := json.Unmarshal(raw, &platforms); err != nil || len(platforms) != 6 {
+			t.Fatal(version, err)
 		}
-		for _, hash := range hashes {
-			if len(hash) != 64 || previousManager(hash) != (name == runtime.GOOS+"-"+runtime.GOARCH) {
-				t.Fatal(name, hash)
+		for name, hashes := range platforms {
+			if len(hashes) != 3 {
+				t.Fatal(name)
+			}
+			for _, hash := range hashes {
+				here := name == runtime.GOOS+"-"+runtime.GOARCH
+				if len(hash) != 64 || previousManager(hash) != here || pinnedManager(version, hash) != here {
+					t.Fatal(version, name, hash)
+				}
+				other := "0.1.4"
+				if version == other {
+					other = "0.1.3"
+				}
+				if pinnedManager(other, hash) {
+					t.Fatal("pin accepted under the wrong version")
+				}
 			}
 		}
 	}
@@ -38,6 +48,7 @@ func TestLegacyManagerWithUnknownBuildIsPreserved(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Version = "0.1.3"
+	s.Session = false
 	put(t, home, statePath, string(encode(s)))
 	before := snapshot(t, home)
 	for _, cmd := range []string{"install", "optimize", "update", "uninstall"} {
@@ -57,6 +68,7 @@ func TestLegacyManagerWithUnknownBuildIsPreserved(t *testing.T) {
 	}
 	s.CommandMode = ""
 	s.Version = c.Version
+	s.Session = true
 	s.CursorVersion = "0.1.3"
 	if _, err = readState(c, encode(s)); err == nil {
 		t.Fatal("client-less plugin version accepted")

@@ -42,6 +42,7 @@ func (t Tool) Prefix() string {
 
 type Client struct {
 	Tool          Tool   `json:"tool"`
+	Confidence    string `json:"confidence"`
 	Detected      bool   `json:"detected"`
 	Selected      bool   `json:"selected"`
 	Registered    bool   `json:"registered"`
@@ -58,8 +59,18 @@ func Detect(home string, t Tool) Client {
 	return detect(home, t, runtime.GOOS, "/Applications")
 }
 
-func detect(home string, t Tool, platform, apps string) Client {
-	c := Client{Tool: t, Root: t.Root()}
+func detect(home string, t Tool, platform, apps string) (c Client) {
+	c = Client{Tool: t, Root: t.Root()}
+	defer func() {
+		switch {
+		case !c.Detected:
+			c.Confidence = "none"
+		case c.Kind == "profile":
+			c.Confidence = "weak"
+		default:
+			c.Confidence = "strong"
+		}
+	}()
 	name := map[Tool]string{Codex: "codex", Claude: "claude", Cursor: "cursor"}[t]
 	env := map[Tool]string{Codex: "CODEX_HOME", Claude: "CLAUDE_CONFIG_DIR"}[t]
 	profile := filepath.Join(home, "."+name)
@@ -93,6 +104,22 @@ func detect(home string, t Tool, platform, apps string) Client {
 			c.Detected, c.Evidence, c.Kind = true, dir, kind
 		}
 	}
+	// A leftover desktop cache isn't proof of an installed CLI. Only
+	// check explicit executable names under known version directories.
+	desktopClaude := func(dir string, patterns ...string) {
+		if c.Detected {
+			return
+		}
+		for _, pattern := range patterns {
+			matches, _ := filepath.Glob(filepath.Join(dir, pattern))
+			for _, m := range matches {
+				if rel, err := filepath.Rel(dir, m); err == nil && filepath.IsLocal(rel) {
+					detectFile(m, "application")
+				}
+			}
+		}
+		detectDirectory(dir, "profile")
+	}
 	// Look only at known application and user installation paths.
 	for _, prog := range programs {
 		for _, dir := range []string{".local/bin", "bin"} {
@@ -114,24 +141,30 @@ func detect(home string, t Tool, platform, apps string) Client {
 			case Cursor:
 				pkg := filepath.Join(dir, "Cursor.app/Contents/Resources/app/package.json")
 				var m struct{ Version string }
-				if b, err := os.ReadFile(pkg); err == nil && json.Unmarshal(b, &m) == nil {
-					c.Detected, c.Version, c.Evidence, c.Kind = true, m.Version, pkg, "application"
+				bin := filepath.Join(dir, "Cursor.app/Contents/MacOS/Cursor")
+				if st, err := os.Stat(bin); err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0111 != 0 {
+					c.Detected, c.Evidence, c.Kind = true, bin, "application"
+					if info, err := os.Stat(pkg); err == nil && info.Mode().IsRegular() && info.Size() < 2<<20 {
+						if b, err := os.ReadFile(pkg); err == nil && json.Unmarshal(b, &m) == nil {
+							c.Version = m.Version
+						}
+					}
 					return c
 				}
 			case Codex:
 				detectFile(filepath.Join(dir, "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"), "bundled-cli")
-				detectDirectory(filepath.Join(dir, "Codex.app"), "application")
+				detectFile(filepath.Join(dir, "Codex.app/Contents/MacOS/Codex"), "application")
 			}
 		}
 		if t == Claude {
-			detectDirectory(filepath.Join(home, "Library/Application Support/Claude/claude-code"), "application")
+			desktopClaude(filepath.Join(home, "Library/Application Support/Claude/claude-code"), "*/claude", "*/*/claude.app/Contents/MacOS/claude")
 		}
 	case "windows":
 		if t == Cursor {
 			detectFile(filepath.Join(home, "AppData/Local/Programs/cursor/Cursor.exe"), "application")
 		}
 		if t == Claude {
-			detectDirectory(filepath.Join(home, "AppData/Roaming/Claude/claude-code"), "application")
+			desktopClaude(filepath.Join(home, "AppData/Roaming/Claude/claude-code"), "*/claude.exe", "*/*/claude.exe")
 		}
 	case "linux":
 		if t == Cursor {

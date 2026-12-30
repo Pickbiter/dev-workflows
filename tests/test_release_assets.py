@@ -45,6 +45,9 @@ def make_zip(directory, system, arch, defect=None):
         if system == "darwin" and defect != "missing":
             write(archive, assets.LAUNCHER, (ROOT / "scripts/macos-setup.command").read_bytes(),
                   0o644 if defect == "mode" else 0o755)
+        for entry, source in assets.launchers(system).items():
+            if defect != "session":
+                write(archive, entry, (ROOT / source).read_bytes(), 0o644)
         for entry, source in assets.DOCUMENTS.items():
             data = (ROOT / source).read_bytes()
             write(archive, entry, b"outdated" if defect == "stale" and entry == "README.md" else data, 0o644)
@@ -74,7 +77,7 @@ class ReleaseAssets(unittest.TestCase):
                 assets.check_documents(self.directory)
 
     def test_launchers_are_not_optional_and_archive_must_match_source(self):
-        for defect in ("missing", "mode", "arch", "extra", "stale"):
+        for defect in ("missing", "mode", "arch", "extra", "stale", "session"):
             with self.subTest(defect=defect):
                 file = make_zip(self.directory, "darwin", "arm64", defect)
                 with self.assertRaises(ValueError):

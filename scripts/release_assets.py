@@ -31,6 +31,11 @@ DOWNLOAD = f"{REPO}/releases/download/v{VERSION}/"
 TAG = f"{REPO}/releases/tag/v{VERSION}"
 
 
+def launchers(system):
+    names = ["setup.ps1"] if system == "windows" else ["setup.zsh", "setup.bash"]
+    return {name: f"scripts/{name}" for name in names}
+
+
 def filename(system, arch):
     return f"dev-workflows-{VERSION}-{system}-{arch}.zip"
 
@@ -79,6 +84,7 @@ def check_binary(data, system, arch):
 def check_archive(path, system, arch, root=ROOT):
     exe = "dev-workflows.exe" if system == "windows" else "dev-workflows"
     sources = dict(DOCUMENTS)
+    sources.update(launchers(system))
     programs = {exe}
     if system == "darwin":
         sources[LAUNCHER] = "scripts/macos-setup.command"

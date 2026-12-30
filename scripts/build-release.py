@@ -11,7 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 from release_assets import (
-    DOCUMENTS, LAUNCHER, ROOT, TARGETS, VERSION, check_documents, filename, verify,
+    DOCUMENTS, LAUNCHER, ROOT, TARGETS, VERSION, check_documents, filename, launchers, verify,
 )
 
 
@@ -66,6 +66,8 @@ def main():
                 add_file(archive, name, exe.read_bytes(), 0o755)
                 if system == "darwin":
                     add_file(archive, LAUNCHER, (ROOT / "scripts/macos-setup.command").read_bytes(), 0o755)
+                for entry, source in launchers(system).items():
+                    add_file(archive, entry, (ROOT / source).read_bytes(), 0o644)
                 for entry, content in documents.items():
                     add_file(archive, entry, content, 0o644)
             with ZipFile(output) as archive:

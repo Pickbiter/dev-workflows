@@ -18,7 +18,7 @@ type Opportunity struct {
 	Provider Tool   `json:"provider"`
 }
 
-func opportunities(home *os.Root, c skills.Catalog, reg inventory, packs []string) []Opportunity {
+func (roots Profiles) opportunities(home *os.Root, c skills.Catalog, reg inventory, packs []string) []Opportunity {
 	var out []Opportunity
 	for _, pack := range c.Packs() {
 		if len(packs) > 0 && !slices.Contains(packs, pack) {
@@ -32,7 +32,7 @@ func opportunities(home *os.Root, c skills.Catalog, reg inventory, packs []strin
 			continue
 		}
 		for _, provider := range []Tool{adapters.Codex, adapters.Claude} {
-			if reg[key{provider, pack}] != provider {
+			if !roots.shareable(provider) || reg[key{provider, pack}] != provider {
 				continue
 			}
 			_, receipt := payload(c, provider, provider, pack)
@@ -82,6 +82,9 @@ func (p *Plan) optimize(reg inventory, s state, previous *image, req Request) er
 	if err := p.commandEntry(&s, "", true, false); err != nil {
 		return err
 	}
+	if err := p.session(&s, true); err != nil {
+		return err
+	}
 	// Validate all potential pairs before deriving changes. A hand-edited
 	// receipt must be reported as a conflict, not simply evade optimization.
 	selected := map[key]bool{}
@@ -91,13 +94,13 @@ func (p *Plan) optimize(reg inventory, s state, previous *image, req Request) er
 		}
 		for _, provider := range []Tool{adapters.Codex, adapters.Claude} {
 			owner := key{provider, k.pack}
-			if reg[owner] == provider {
+			if b.profiles.shareable(provider) && reg[owner] == provider {
 				selected[owner] = true
 				selected[k] = true
 			}
 		}
 	}
-	q := build(b.root, c, adapters.Tools, nil, true, selected)
+	q := b.profiles.build(b.root, c, adapters.Tools, nil, true, selected)
 	p.Entries, p.Conflicts = q.Entries, q.Conflicts
 	if p.Conflicts > 0 {
 		return nil
@@ -107,7 +110,7 @@ func (p *Plan) optimize(reg inventory, s state, previous *image, req Request) er
 			return fmt.Errorf("%s / %s 登记不完整，请先运行 %s", e.Tool, e.Pack, p.Manager.Command("doctor"))
 		}
 	}
-	p.Optimizations = opportunities(b.root, c, reg, req.Packs)
+	p.Optimizations = b.profiles.opportunities(b.root, c, reg, req.Packs)
 	if len(p.Optimizations) == 0 {
 		return nil
 	}

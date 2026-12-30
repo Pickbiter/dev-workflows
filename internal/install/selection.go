@@ -2,6 +2,7 @@ package install
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -9,6 +10,8 @@ import (
 	"dev-workflows/internal/adapters"
 	"dev-workflows/skills"
 )
+
+var errMissingRecord = errors.New("登记不完整")
 
 type key struct {
 	tool Tool
@@ -70,12 +73,12 @@ func inventoryOf(home *os.Root, c skills.Catalog, s state) (inventory, error) {
 					return nil, fmt.Errorf("%s 来源异常，保留原状", name)
 				}
 				if validStateVersion(c, hint.Version) && (s.Manager == "" || !slices.Contains(s.Packs[t], pack)) {
-					return nil, fmt.Errorf("%s 缺少对应的 %s 登记，请保留现场并核对管理器状态", name, statePath)
+					return nil, fmt.Errorf("%w，%s 缺少对应的 %s 登记，请保留现场并核对管理器状态", errMissingRecord, name, statePath)
 				}
 				m[k] = hint.Source
 			}
 			if m[k] == "" && slices.Contains(s.Packs[t], pack) {
-				return nil, fmt.Errorf("%s 登记丢失，请核对原始安装", marker(t, pack))
+				return nil, fmt.Errorf("%w，%s 登记丢失，请核对原始安装", errMissingRecord, marker(t, pack))
 			}
 		}
 	}

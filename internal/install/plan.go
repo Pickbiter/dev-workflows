@@ -34,8 +34,11 @@ type Entry struct {
 }
 
 type Plan struct {
-	Optimizations []Opportunity `json:"optimizations,omitempty"`
-	Entries       []Entry       `json:"entries"`
+	Profiles      Profiles          `json:"profiles,omitempty"`
+	Registered    map[Tool][]string `json:"-"` // complete input inventory, even for a scoped plan
+	Incomplete    bool              `json:"-"`
+	Optimizations []Opportunity     `json:"optimizations,omitempty"`
+	Entries       []Entry           `json:"entries"`
 	// Count is the number of new files, including receipts.
 	Count      int        `json:"newFiles"`
 	Conflicts  int        `json:"conflicts"`
@@ -98,9 +101,12 @@ func HasRegistration(home *os.Root, t Tool, packs []string) bool {
 }
 
 func payload(c skills.Catalog, t, src Tool, pack string) (files []file, record file) {
+	return Profiles(nil).payload(c, t, src, pack)
+}
+func (roots Profiles) payload(c skills.Catalog, t, src Tool, pack string) (files []file, record file) {
 	sums := make(map[string]string)
 	for _, s := range c.InPack(pack) {
-		base := path.Join(src.Root(), s.Name)
+		base := path.Join(roots.SkillRoot(src), s.Name)
 		if src == adapters.Codex {
 			files = append(files, file{path.Join(base, "agents", "openai.yaml"), s.CodexUI()})
 		}
@@ -114,6 +120,7 @@ func payload(c skills.Catalog, t, src Tool, pack string) (files []file, record f
 }
 
 type planner struct {
+	profiles  Profiles
 	releasing map[string]bool
 	home      *os.Root
 	catalog   skills.Catalog
@@ -140,7 +147,7 @@ func (b *planner) present(t Tool, pack string) bool {
 		}
 	}
 	for _, s := range b.catalog.InPack(pack) {
-		if fi, err := inspect(b.home, path.Join(t.Root(), s.Name)); fi != nil || err != nil {
+		if fi, err := inspect(b.home, path.Join(b.profiles.SkillRoot(t), s.Name)); fi != nil || err != nil {
 			return true
 		}
 	}
@@ -152,7 +159,7 @@ func (b *planner) present(t Tool, pack string) bool {
 // including its provider, paths and all expected content digests.
 func (b *planner) expected(t, src Tool, pack string) ([]file, file, string, error) {
 	c := b.catalog
-	files, r := payload(c, t, src, pack)
+	files, r := b.profiles.payload(c, t, src, pack)
 	if c.Version == "0.1.1" {
 		c.Version = "0.1.0"
 		_, old := payload(c, t, src, pack)
@@ -167,6 +174,9 @@ func (b *planner) expected(t, src Tool, pack string) ([]file, file, string, erro
 }
 
 func (b *planner) available(t Tool, pack string) (bool, error) {
+	if !b.profiles.shareable(t) {
+		return false, nil
+	}
 	if b.ready[t][pack] {
 		return true, nil
 	}
@@ -231,13 +241,13 @@ func (b *planner) source(t Tool, pack string, exists bool) (Tool, error) {
 }
 
 func (b *planner) collisions(e *Entry) error {
-	if err := b.aliases.check(b.home, e); err != nil {
+	if err := b.aliases.check(b.home, e, b.profiles); err != nil {
 		return err
 	}
 	var roots []string
 	switch e.Tool {
 	case adapters.Codex:
-		roots = []string{".codex/skills"}
+		roots = []string{b.profiles.profile(adapters.Codex) + "/skills"}
 	case adapters.Cursor:
 		roots = []string{".codex/skills"}
 		for _, other := range []Tool{adapters.Codex, adapters.Claude, adapters.Cursor} {
@@ -262,7 +272,7 @@ func (b *planner) collisions(e *Entry) error {
 			paths = append(paths, path.Join(root, name))
 		}
 		if e.Tool == adapters.Claude || e.Tool == adapters.Cursor {
-			paths = append(paths, path.Join(path.Dir(e.Tool.Root()), "commands", name+".md"))
+			paths = append(paths, path.Join(path.Dir(b.profiles.SkillRoot(e.Tool)), "commands", name+".md"))
 		}
 		for _, p := range paths {
 			fi, err := inspect(b.home, p)
@@ -294,7 +304,7 @@ func (b *planner) inspectPack(e *Entry) error {
 		return err
 	}
 	e.Source = src
-	e.Root = src.Root()
+	e.Root = b.profiles.SkillRoot(src)
 	if err := b.collisions(e); err != nil {
 		return err
 	}
@@ -390,11 +400,11 @@ func (b *planner) inspectPack(e *Entry) error {
 // Build includes core and all registered packs when no explicit packs are
 // provided (doctor). Pass ["core"] for a baseline install.
 func Build(home *os.Root, c skills.Catalog, tools []Tool, packs []string) Plan {
-	return build(home, c, tools, packs, false, nil)
+	return Profiles(nil).build(home, c, tools, packs, false, nil)
 }
 
-func build(home *os.Root, c skills.Catalog, tools []Tool, packs []string, history bool, scope map[key]bool) Plan {
-	b := planner{home: home, catalog: c, ready: make(map[Tool]map[string]bool), aliases: make(aliasIndex), history: history}
+func (roots Profiles) build(home *os.Root, c skills.Catalog, tools []Tool, packs []string, history bool, scope map[key]bool) Plan {
+	b := planner{home: home, profiles: roots, catalog: c, ready: make(map[Tool]map[string]bool), aliases: make(aliasIndex), history: history}
 	plan := Plan{catalog: c}
 	for _, t := range adapters.Tools {
 		if !slices.Contains(tools, t) {
@@ -428,7 +438,7 @@ func build(home *os.Root, c skills.Catalog, tools []Tool, packs []string, histor
 			} else if pack != "core" && !slices.Contains(packs, pack) {
 				continue
 			}
-			e := Entry{Tool: t, Pack: pack, Source: t, Root: t.Root()}
+			e := Entry{Tool: t, Pack: pack, Source: t, Root: roots.SkillRoot(t)}
 			for _, s := range c.InPack(pack) {
 				e.Skills = append(e.Skills, s.Name)
 			}

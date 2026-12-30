@@ -375,7 +375,7 @@ func TestSharedConsumerRequiresProviderWithMatchingContent(t *testing.T) {
 				_, r := payload(c, adapters.Cursor, source, "core")
 				put(t, home, r.name, string(r.data))
 				for _, tools := range [][]Tool{{adapters.Cursor}, {source, adapters.Cursor}} {
-					q := build(home, c, tools, []string{"core"}, true, nil)
+					q := Profiles(nil).build(home, c, tools, []string{"core"}, true, nil)
 					if (q.Conflicts > 0) != wantConflict {
 						t.Fatalf("%v conflicts=%d want conflict=%v", tools, q.Conflicts, wantConflict)
 					}

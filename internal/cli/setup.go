@@ -94,10 +94,16 @@ func setupScope(w io.Writer, r result, c skills.Catalog, o *options) {
 		}
 		fmt.Fprintf(w, "%s %d  %-12s %s\n", checked(cl.Selected), i+1, t, clientHint(cl))
 		if cl.CustomProfile != "" {
-			fmt.Fprintf(w, "    %s 指向自定义位置，只管理标准用户目录，加载需手动核对。\n", cl.CustomProfile)
+			profileHint(w, cl, r.Plan)
+			if cl.Selected {
+				fmt.Fprintln(w, "    l custom 使用自定义目录 · l standard 使用标准位置")
+			}
 		}
 	}
-	fmt.Fprintln(w, "未勾选的客户端不会安装。t all 手动全选，t auto 恢复自动选择。")
+	fmt.Fprintln(w, "仅自动勾选找到程序的客户端。t 1,2 选择指定客户端，t all 手动全选，t auto 恢复自动选择。")
+	if o.guidance != "" {
+		fmt.Fprintf(w, "协作约定 · %s · %s\n", o.guidance, map[string]string{"keep": "保留现状，不新增、不删除", "off": "停用并移除未改动的托管约定", "auto": "安全新增", "required": "要求全部可用"}[o.guidance])
+	}
 	fmt.Fprintln(w, "\n能力包")
 	n := 0
 	for i, pack := range c.Packs() {
@@ -117,6 +123,12 @@ func setupScope(w io.Writer, r result, c skills.Catalog, o *options) {
 		fmt.Fprintf(w, "\n新增 %d、替换 %d、移除 %d 个文件。输入 d 查看全部路径。\n", p.Count, p.Updated, p.Removed)
 		for _, g := range p.Guidance {
 			fmt.Fprintf(w, "  %s 协作约定 · %s %s\n", g.Tool, statusLabel(g.Status), g.Reason)
+			if g.Status == "remove" {
+				fmt.Fprintf(w, "    将停用并移除 %d 个托管文件\n", len(g.Paths))
+				for _, name := range g.Paths {
+					fmt.Fprintf(w, "    - ~/%s\n", name)
+				}
+			}
 		}
 		if p.Manager != nil {
 			printManager(w, *p.Manager, true)
@@ -139,7 +151,7 @@ func askSetup(lines *bufio.Scanner, w io.Writer, r result, c skills.Catalog, o *
 			}
 		}
 	}
-	fmt.Fprintln(w, "\nt 1,3 选客户端 · p 4,5 选能力包 · g off 跳过协作约定 · c 管理命令 · d 明细")
+	fmt.Fprintln(w, "\nt 1,3 选客户端 · p 4,5 选能力包 · c 管理命令 · d 明细\ng keep 保留约定且不新增 · g off 停用并移除托管约定 · g 查看更多选项")
 	for {
 		if problem == nil {
 			fmt.Fprint(w, "输入 y 安装并复核，回车或 q 取消，也可调整选择 > ")
@@ -204,13 +216,20 @@ func askSetup(lines *bufio.Scanner, w io.Writer, r result, c skills.Catalog, o *
 				o.packs = list
 			}
 			return revise
+		case "l":
+			if len(values) != 1 || (values[0] != "custom" && values[0] != "standard") {
+				fmt.Fprintln(w, "l custom 采用所选客户端的自定义配置，l standard 保留标准目录")
+				continue
+			}
+			o.profileMode = values[0]
+			return revise
 		case "g":
-			if len(values) != 1 || !slices.Contains([]string{"auto", "off", "required"}, values[0]) {
-				fmt.Fprintln(w, "g auto 安全新增，g required 要求全部可用，g off 停用本工具约定")
+			if len(values) != 1 || !slices.Contains([]string{"auto", "keep", "off", "required"}, values[0]) {
+				fmt.Fprintln(w, "g auto 安全新增，g keep 保留现状且不新增，g required 要求全部可用，g off 停用并移除未改动的托管约定")
 				continue
 			}
 			o.guidance = values[0]
-			if o.guidance == "off" {
+			if o.guidance == "off" || o.guidance == "keep" {
 				o.codexHook = false
 			}
 			return revise
@@ -220,15 +239,15 @@ func askSetup(lines *bufio.Scanner, w io.Writer, r result, c skills.Catalog, o *
 				modes = []string{"auto", "off", "powershell", "pwsh"}
 			}
 			if len(values) != 1 || !slices.Contains(modes, values[0]) {
-				fmt.Fprintln(w, "c auto 仅使用现有安全命令目录。c off 停用附加入口，保留管理器。")
+				fmt.Fprintln(w, "c auto 提供终端启用脚本，优先使用已有安全命令目录。c off 停用脚本和附加入口，保留管理器。")
 				fmt.Fprintf(w, "可选 c %s 或 c %s，仅在对应启动文件不存在时创建，新窗口生效。不会改写已有配置或 PATH。\n", modes[2], modes[3])
-				fmt.Fprintln(w, "已有启动文件请保留原配置，使用上方完整路径。输入 d 可查看文件清单。")
+				fmt.Fprintln(w, "已有启动文件可选 c auto，使用当前终端入口或完整路径。输入 d 可查看文件清单。")
 				continue
 			}
 			o.commandMode = values[0]
 			return revise
 		default:
-			fmt.Fprintln(w, "可输入 t 1,2、p all、g auto、c、d 或 q。")
+			fmt.Fprintln(w, "可输入 t 1,2、p all、g auto、l custom、c、d 或 q。")
 		}
 	}
 }

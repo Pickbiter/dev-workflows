@@ -4,7 +4,19 @@
 
 ## 安装后从哪里开始
 
-首次安装在解压目录运行 `./dev-workflows setup`，Windows PowerShell 用 `.\dev-workflows.exe setup`。核对所选客户端的复核结果。全包应为 `12/12`，只选基础包为 `4/4`。如果刚才漏选了客户端，可重新打开向导，输入 `t 2` 只为 Claude Code 补装。已有客户端不会因为这次未选而被卸载。
+在解压目录按终端选择 `source ./setup.zsh`、`source ./setup.bash` 或 PowerShell 的 `. .\setup.ps1`。输入 `d` 看路径，输入 `y` 安装。安装后可以切换到任意目录，直接核对版本。
+
+```sh
+dev-workflows version
+```
+
+看到 `0.1.5` 后，再查实际安装范围。
+
+```sh
+dev-workflows doctor
+```
+
+全包是每个客户端 `12/12`，只选基础包为 `4/4`。已经全装后再选 `p 4,5`，本次复核 `9/9`，保留 3 项，总登记 12 项。漏选时重新打开向导，`t 2` 可以单独补装 Claude Code。仅有配置目录的客户端不会自动勾选。使用 `g keep` 可保留现有协作约定且不新增，`g off` 会停用并移除未改动的托管约定。
 
 先重载 Cursor 窗口，再在需要使用的客户端新建本地会话。可以直接提需求，日常调用技能不依赖终端的 `dev-workflows` 命令。协作约定显示跳过时，可在会话中引用 [session-guidance.md](session-guidance.md)，无需替换已有规则。
 
@@ -35,7 +47,7 @@
 
 ## 12 个技能怎么叫
 
-只装了部分能力包时，在解压目录用 `./dev-workflows list` 查看内置清单，用 `./dev-workflows doctor` 核对实际安装。Windows PowerShell 把 `./dev-workflows` 换成 `.\dev-workflows.exe`。将上表的 `report-progress` 换成下表的技能标识即可显式调用。
+`dev-workflows list` 查看内置清单，`dev-workflows doctor` 核对实际安装。将上表的 `report-progress` 换成下表的技能标识即可显式调用。
 
 | 可以这样说 | 技能标识 | 能力包 |
 |---|---|---|
@@ -108,9 +120,9 @@ Windows 在原目录运行 `py -3 -B tests\check-request.py "副本目录的完�
 
 ## 遇到问题时
 
-- **文件复核成功，目标客户端没有技能**。检查结果中是否列出了该客户端。在解压目录明确运行 `./dev-workflows doctor --tool codex --pack all`，按实际客户端和能力包替换参数。默认 `doctor` 只优先查看已有登记。若出现自定义目录提示，请确认客户端实际读取的用户目录。
-- **终端找不到管理器**。查看清单、协作约定或整理预览时，可将完整命令末尾的 `doctor` 换成 `list`、`guidance` 或 `optimize --dry-run`。macOS 或 Linux 用 `"$HOME/.local/bin/dev-workflows" doctor`，Windows PowerShell 用 `& "$HOME\.local\bin\dev-workflows.exe" doctor`。仅使用已安装技能时可以继续在客户端操作。
-- **Cursor 发现多份相同技能**。先用 `./dev-workflows optimize --dry-run` 查看可整理的同版本独立副本，核对后再执行 `./dev-workflows optimize`。用户手写技能请保留并单独检查。
+- **文件复核成功，目标客户端没有技能**。检查结果中是否列出了该客户端。在解压目录明确运行 `./dev-workflows doctor --tool codex --pack all`，按实际客户端和能力包替换参数。默认 `doctor` 只优先查看已有登记。若出现自定义目录提示，核对 `CODEX_HOME` 或 `CLAUDE_CONFIG_DIR`。新用户可在向导用 `l custom` 选择已存在的个人目录，已有登记要沿用原环境。
+- **新终端找不到管理器**。Zsh 或 Bash 加载 `source "$HOME/.dev-workflows/shell/activate.sh"`，Windows PowerShell 加载 `. "$HOME\.dev-workflows\shell\activate.ps1"`。有同名冲突时请保留原命令并使用完整路径。macOS 或 Linux 用 `"$HOME/.local/bin/dev-workflows" doctor`，Windows PowerShell 用 `& "$HOME\.local\bin\dev-workflows.exe" doctor`。仅使用已安装技能时可以继续在客户端操作。
+- **Cursor 发现多份相同技能**。先用 `./dev-workflows optimize --dry-run` 查看可整理的同版本独立副本，整理会移除对应的独立副本并替换上次快照。需要保留上次回滚机会时先停在预览。用户手写技能请保留并单独检查。
 - **菜单里没有对应技能**。确认装了目标能力包，在解压目录执行 `./dev-workflows doctor --tool codex --pack engineering` 等诊断命令。重开本地会话，Cursor 可先运行 `Developer: Reload Window`。共享目录、工作区同名技能和组织策略都会影响可见性。
 - **自然语言选错技能**。在新会话显式选中目标技能，以同一条请求复测。检查实际加载记录，分开记录自动选择和显式调用的结果。
 - **主会话能用，子代理没用**。不同的执行上下文可能有独立的技能目录和指令。需要委派时，请在子任务里写明目标技能、资料与操作范围，并核对它实际读取的内容。此版本不负责创建或调度子代理。

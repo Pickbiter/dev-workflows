@@ -58,17 +58,19 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(error)
 
 
-def verify(binary, client, tool):
+def verify(binary, client, tool, custom):
     with tempfile.TemporaryDirectory(prefix="workflow-guidance-") as tmp:
         base = Path(tmp).resolve()
         home, project = base / "home", base / "empty"
         home.mkdir()
         project.mkdir()
-        for folder in [".codex", ".claude"]:
-            (home / folder).mkdir()
+        codex = home / ("codex work" if custom else ".codex")
+        claude = home / ("claude work" if custom else ".claude")
+        for folder in [codex, claude]:
+            folder.mkdir(mode=0o700)
         env = {
             "HOME": str(home), "USERPROFILE": str(home), "TMPDIR": str(base),
-            "CODEX_HOME": str(home / ".codex"), "CLAUDE_CONFIG_DIR": str(home / ".claude"),
+            "CODEX_HOME": str(codex), "CLAUDE_CONFIG_DIR": str(claude),
             "PATH": os.defpath, "LANG": "en_US.UTF-8", "TERM": "dumb", "NO_COLOR": "1",
             "HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1",
             "NO_PROXY": "127.0.0.1,localhost", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
@@ -86,7 +88,7 @@ def verify(binary, client, tool):
             url = "http://127.0.0.1:" + str(server.server_port)
             command = [client]
             if tool == "codex":
-                (home / ".codex/config.toml").write_text(
+                (codex / "config.toml").write_text(
                     'model_provider = "fixture"\nmodel = "gpt-5"\n'
                     '[model_providers.fixture]\nname = "Local fixture"\n'
                     f'base_url = "{url}/v1"\nwire_api = "responses"\n'
@@ -102,11 +104,14 @@ def verify(binary, client, tool):
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                for phase, target in [("install", 1), ("disable", 0)]:
+                for phase, target in [("install", 1), ("keep", 1), ("disable", 0)]:
                     if phase == "install":
-                        manage("install", "--tool", tool, "--pack", "all")
+                        manage("install", "--tool", tool, "--pack", "all", "--yes",
+                               "--profile-mode", "custom" if custom else "standard")
+                    elif phase == "keep":
+                        manage("install", "--tool", tool, "--guidance", "keep", "--yes")
                     else:
-                        manage("update", "--tool", tool, "--guidance", "off")
+                        manage("update", "--tool", tool, "--guidance", "off", "--yes")
                     server.counts = []
                     run = subprocess.run(command, env=env, cwd=project, timeout=35,
                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -114,7 +119,7 @@ def verify(binary, client, tool):
                     counts = server.counts
                     if not counts or counts[0] != [target] * 3:
                         raise RuntimeError(f"{tool} {phase}: expected {target} per line, got {counts}, exit {run.returncode}")
-                    print(f"PASS · {tool} · {phase} · {counts[0]}", flush=True)
+                    print(f"PASS · {tool} · {'custom' if custom else 'standard'} · {phase} · {counts[0]}", flush=True)
             finally:
                 server.shutdown()
                 thread.join()
@@ -130,7 +135,8 @@ def main():
         parser.error("Provide --codex or --claude-code")
     for name, client in [("codex", args.codex), ("claude-code", args.claude_code)]:
         if client:
-            verify(args.binary.resolve(strict=True), client.absolute(), name)
+            for custom in (False, True):
+                verify(args.binary.resolve(strict=True), client.absolute(), name, custom)
 
 
 if __name__ == "__main__":

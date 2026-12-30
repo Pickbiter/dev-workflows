@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -18,10 +19,15 @@ import (
 	"dev-workflows/skills"
 )
 
+// Only bundled, sourced launchers request this handshake. A regular
+// success code (including preview, help, cancel) must not source a file.
+const SessionReady = 10
+
 const usage = `dev-workflows · 用户级研发工作流管理器
 
 在解压目录使用 ./dev-workflows，PowerShell 使用 .\dev-workflows.exe。
-仅在终端能找到本管理器时，才可直接使用下列短命令。
+用 source ./setup.zsh、source ./setup.bash 或 PowerShell 的 . .\setup.ps1
+安装，可在当前终端启用下列短命令。已有同名入口时请使用完整路径。
 
   dev-workflows setup   [--tool 工具] [--pack 名称] [--yes | --dry-run]
   dev-workflows list    [--pack 名称] [--json]
@@ -35,18 +41,24 @@ const usage = `dev-workflows · 用户级研发工作流管理器
   dev-workflows guidance [--json]
   dev-workflows version [--json]
 
---tool  可重复。codex、claude-code、cursor。all 选择检测到的客户端。
+--tool  可重复。codex、claude-code、cursor。all 自动选择找到程序的客户端，配置目录仅作提示。
         省略时安装选择 all，诊断优先检查已登记的客户端。
         显式指定一个或多个客户端时，可在客户端安装前准备其技能目录。
 --pack  可重复。core、product、design、engineering、quality 或 all。
         setup 推荐全部技能，install 默认仅 core。选装自动带上 core。
         诊断默认核对 core 和已登记包。
 setup   显示范围，确认后安装并复核。--yes 跳过交互，--dry-run 只预览。
+--profile-mode standard|custom  仅 setup/install 可显式选择标准或当前自定义配置。
+        自定义位置须是主目录内已有的个人目录。已登记的客户端不自动迁移。
 --command-mode auto|off|zsh|bash|pwsh|powershell  适用于 setup/install/update。
-        默认只尝试已有 PATH 中的安全 ~/bin。显式选择终端时仅创建缺失的启动文件。
+        默认提供终端启用脚本，可复用 PATH 中的安全 ~/bin。off 停用附加入口。
+        显式选择终端时仅创建缺失的启动文件。
 optimize  仅整理当前版本的 Cursor 独立副本，支持回滚。
 --scope user  仅支持用户级。所有写入命令支持 --dry-run，只预览，不写入。
---guidance auto|required|off  新客户端默认 auto，已登记客户端默认保持原状。
+--guidance auto|keep|required|off  新客户端默认 auto，已登记客户端默认保持原状。
+        keep 保留现状、不新增。off 停用并移除未被修改的托管约定。
+--yes   交互终端写入前确认。--yes 跳过确认，不能与 --dry-run 同用。
+        非交互管道及 --json 沿用脚本行为。setup 需确认或显式指定 --yes。
 --codex-hook  显式选择独立 SessionStart 钩子，需在 Codex 自行审阅信任。
 --manager-only  只安装管理器。常规 install、update 自动包含管理器。
 update  用当前发布包升级已登记范围，自动包含共享依赖。不会下载其他版本。
@@ -57,11 +69,12 @@ uninstall  不指定范围时移除全部已登记内容，包括管理器。先
   ./dev-workflows install --scope user --tool all --pack all --dry-run
   ./dev-workflows install --tool codex --pack engineering --pack quality
   ./dev-workflows doctor --tool codex
-  ./dev-workflows update --version 0.1.4 --guidance auto --dry-run
+  ./dev-workflows update --version 0.1.5 --guidance auto --dry-run
 
 仅支持本机用户级安装，不修改业务项目。`
 
 type options struct {
+	profileMode            string
 	command                string
 	tools, packs           []string
 	dryRun, json           bool
@@ -69,10 +82,12 @@ type options struct {
 	codexHook, managerOnly bool
 	commandMode            string
 	yes                    bool
+	shellSetup             bool
 	confirm                func(result) error
 }
 
 type result struct {
+	Status       string         `json:"status,omitempty"`
 	Verification []verification `json:"verification,omitempty"`
 	cancelled    bool
 	interactive  bool
@@ -101,6 +116,7 @@ func parse(args []string, c skills.Catalog) (options, error) {
 		set.StringVar(&scope, "scope", "user", "")
 		if o.command != "doctor" {
 			set.BoolVar(&o.dryRun, "dry-run", false, "")
+			set.BoolVar(&o.yes, "yes", false, "")
 		}
 		if o.command == "rollback" || o.command == "recover" || o.command == "optimize" {
 			break
@@ -112,14 +128,23 @@ func parse(args []string, c skills.Catalog) (options, error) {
 			o.tools = append(o.tools, v)
 			return nil
 		})
+		if o.command == "setup" {
+			set.BoolVar(&o.shellSetup, "shell-setup", false, "")
+		}
 		if o.command == "install" {
 			set.BoolVar(&o.managerOnly, "manager-only", false, "")
 		}
 		if o.command == "update" {
 			set.StringVar(&o.target, "version", c.Version, "")
 		}
-		if o.command == "setup" {
-			set.BoolVar(&o.yes, "yes", false, "")
+		if o.command == "setup" || o.command == "install" {
+			set.Func("profile-mode", "", func(v string) error {
+				if v != "standard" && v != "custom" {
+					return fmt.Errorf("未知配置目录模式 %q", v)
+				}
+				o.profileMode = v
+				return nil
+			})
 		}
 		if o.command == "install" || o.command == "update" || o.command == "setup" {
 			set.Func("command-mode", "", func(v string) error {
@@ -131,7 +156,7 @@ func parse(args []string, c skills.Catalog) (options, error) {
 			})
 			set.BoolVar(&o.codexHook, "codex-hook", false, "")
 			set.Func("guidance", "", func(value string) error {
-				if !slices.Contains([]string{"auto", "required", "off"}, value) {
+				if !slices.Contains([]string{"auto", "keep", "required", "off"}, value) {
 					return fmt.Errorf("未知的协作约定模式 %q", value)
 				}
 				o.guidance = value
@@ -155,6 +180,9 @@ func parse(args []string, c skills.Catalog) (options, error) {
 	if err := set.Parse(args[1:]); err != nil {
 		return o, err
 	}
+	if o.yes && o.dryRun {
+		return o, errors.New("--yes 不能与 --dry-run 同时使用")
+	}
 	if set.NArg() != 0 {
 		return o, fmt.Errorf("未识别的参数 %q", set.Arg(0))
 	}
@@ -164,11 +192,11 @@ func parse(args []string, c skills.Catalog) (options, error) {
 	if len(o.tools) > 1 && slices.Contains(o.tools, "all") {
 		return o, errors.New("--tool all 不能和指定工具混用")
 	}
-	if o.managerOnly && (len(o.tools) > 0 || len(o.packs) > 0 || o.guidance != "" || o.codexHook) {
+	if o.managerOnly && (len(o.tools) > 0 || len(o.packs) > 0 || o.guidance != "" || o.codexHook || o.profileMode != "") {
 		return o, errors.New("--manager-only 不能与工具、能力包或协作约定选项混用")
 	}
-	if o.codexHook && o.guidance == "off" {
-		return o, errors.New("--codex-hook 与 --guidance off 不能同时使用")
+	if o.codexHook && (o.guidance == "off" || o.guidance == "keep") {
+		return o, errors.New("--codex-hook 与 --guidance off/keep 不能同时使用")
 	}
 	if o.command == "update" && o.target != c.Version {
 		return o, fmt.Errorf("此发布包仅提供 %s，请在目标版本的解压目录运行 %s", c.Version, install.BundleCommand("update --dry-run"))
@@ -186,9 +214,6 @@ func parse(args []string, c skills.Catalog) (options, error) {
 		if o.json && !o.dryRun && !o.yes {
 			return o, errors.New("setup --json 需同时指定 --dry-run 或 --yes")
 		}
-		if o.yes && o.dryRun {
-			return o, errors.New("--yes 不能与 --dry-run 同时使用")
-		}
 		if len(o.packs) == 0 {
 			o.packs = c.Packs()
 		}
@@ -201,6 +226,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 }
 
 func RunWithInput(args []string, input io.Reader, stdout, stderr io.Writer) int {
+	return RunConsole(args, input, stdout, stderr, false)
+}
+
+// RunConsole prompts only for a real terminal. Existing automation invoking
+// the noninteractive CLI (including --json) never waits for an answer.
+func RunConsole(args []string, input io.Reader, stdout, stderr io.Writer, interactive bool) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		fmt.Fprintln(stdout, usage)
 		return 0
@@ -231,7 +262,27 @@ func RunWithInput(args []string, input io.Reader, stdout, stderr io.Writer) int 
 				return 0
 			}
 		} else {
+			if interactive && !o.dryRun && !o.yes && !o.json && o.command != "doctor" {
+				o.confirm = func(view result) error {
+					if len(view.Plan.Changes) == 0 {
+						return nil
+					}
+					view.DryRun = true
+					view.print(stdout)
+					fmt.Fprintf(stdout, "即将执行 %s。单独输入 y 确认，其他输入取消 > ", o.command)
+					line := bufio.NewScanner(input)
+					if !line.Scan() || !strings.EqualFold(strings.TrimSpace(line.Text()), "y") {
+						return cancel
+					}
+					fmt.Fprintln(stdout)
+					return nil
+				}
+			}
 			err = r.execute(o, c)
+			if err == cancel {
+				fmt.Fprintln(stdout, "已取消，未写入任何文件。")
+				return 0
+			}
 		}
 		if err != nil {
 			r.Error = err.Error()
@@ -254,6 +305,11 @@ func RunWithInput(args []string, input io.Reader, stdout, stderr io.Writer) int 
 		}
 		if code == 2 {
 			fmt.Fprintln(stderr, "请在解压目录运行 "+install.BundleCommand("--help")+" 查看用法。")
+		}
+	}
+	if o.shellSetup && code == 0 && !o.json && r.Applied && r.Plan != nil {
+		if m := r.Plan.Manager; m != nil && m.Activation != "" && !m.Shadowed {
+			return SessionReady
 		}
 	}
 	return code
@@ -313,7 +369,7 @@ func (r *result) execute(o options, c skills.Catalog) error {
 			}
 		}
 		r.Clients = append(r.Clients, client)
-		if client.Detected || client.Registered || !auto {
+		if !auto || client.Confidence == "strong" || (o.command == "doctor" && client.Registered) {
 			tools = append(tools, t)
 		}
 	}
@@ -329,10 +385,26 @@ func (r *result) execute(o options, c skills.Catalog) error {
 		r.Clients[i].Selected = slices.Contains(tools, client.Tool)
 	}
 	if len(tools) == 0 && o.command == "install" && !o.managerOnly {
-		return errors.New("未检测到客户端。请用 --tool codex、--tool claude-code 或 --tool cursor 指定目标")
+		return errors.New("未检测到客户端程序，配置目录不会自动勾选。向导输入 t 1,2,3，或用 --tool codex、--tool claude-code 或 --tool cursor 指定目标")
 	}
-	p := install.Prepare(root, c, install.Request{Command: o.command, Tools: tools, Packs: o.packs, Guidance: o.guidance, CodexHook: o.codexHook, ManagerOnly: o.managerOnly, CommandMode: o.commandMode})
+	if r.Command == "setup" && o.profileMode == "" {
+		for _, client := range r.Clients {
+			if client.Selected && !client.Registered && client.CustomProfile != "" {
+				return fmt.Errorf("%s 有自定义目录。先选 l custom 或 l standard，命令行请用 --profile-mode custom 或 standard", client.CustomProfile)
+			}
+		}
+	}
+	p := install.Prepare(root, c, install.Request{
+		Command: o.command, Tools: tools, Packs: o.packs, Guidance: o.guidance,
+		CodexHook: o.codexHook, ManagerOnly: o.managerOnly, CommandMode: o.commandMode, ProfileMode: o.profileMode,
+	})
+	for i, client := range r.Clients {
+		r.Clients[i].Root = p.Profiles.SkillRoot(client.Tool)
+	}
 	r.Plan = &p
+	if o.command == "doctor" {
+		r.Status = diagnose(p, c)
+	}
 	if p.Conflicts != 0 {
 		detail := "请核对列出的路径与来源，保留手工内容"
 		if o.command == "install" {
@@ -344,8 +416,8 @@ func (r *result) execute(o options, c skills.Catalog) error {
 		return fmt.Errorf("发现 %d 处冲突，未写入。%s", p.Conflicts, detail)
 	}
 	if o.command == "doctor" {
-		if len(tools) == 0 && (p.Manager == nil || p.Manager.Status != "installed") {
-			return errors.New("没有检测到客户端或已登记的管理器")
+		if r.Status == "not-installed" {
+			return fmt.Errorf("未安装。请在解压目录运行 %s", install.BundleCommand("setup"))
 		}
 		if p.Count != 0 {
 			var repairs []string
@@ -360,7 +432,7 @@ func (r *result) execute(o options, c skills.Catalog) error {
 			}
 			return fmt.Errorf("有未安装的能力包，请在解压目录运行 %s 并附上相同的工具和能力包参数", install.BundleCommand("install --dry-run"))
 		}
-		r.Verification = verificationFor(p)
+		r.Verification = verificationFor(p, c, nil)
 		return nil
 	}
 	if o.dryRun {
@@ -398,13 +470,14 @@ func (r *result) execute(o options, c skills.Catalog) error {
 		// Never re-detect or silently narrow the choice to registered clients.
 		// Re-read exactly the intended client/pack pairs from disk.
 		checked := install.Prepare(root, c, install.Request{Command: "doctor", Tools: tools, Packs: o.packs, ManagerOnly: o.managerOnly})
-		r.Verification = verificationFor(checked)
+		r.Verification = verificationFor(checked, c, p.Entries)
 		if err := checkInstall(checked, c, tools, o.packs); err != nil {
 			return fmt.Errorf("已执行安装，复核未通过（%w），请在解压目录运行 %s 核对所选范围", err, install.BundleCommand("doctor"))
 		}
 		if p.Manager != nil {
 			p.Manager.OnPath = checked.Manager.OnPath
 			p.Manager.Shadowed = checked.Manager.Shadowed
+			p.Manager.Activation = checked.Manager.Activation
 		}
 		p.Optimizations = checked.Optimizations
 	}
@@ -421,4 +494,29 @@ func applied(status string) string {
 		return "updated"
 	}
 	return status
+}
+
+// Diagnose only inspected content. Merely finding a client profile is
+// neither a previous installation nor evidence of an upgrade path.
+func diagnose(p install.Plan, c skills.Catalog) string {
+	switch {
+	case p.Pending != "":
+		return "interrupted"
+	case p.Incomplete:
+		return "incomplete"
+	case p.Conflicts > 0:
+		return "conflict"
+	case len(p.Registered) == 0 && (p.Manager == nil || p.Manager.Status == "absent"):
+		return "not-installed"
+	case p.Count != 0:
+		return "incomplete"
+	case p.Manager == nil || p.Manager.Status == "absent" || p.Manager.Version != c.Version:
+		return "outdated"
+	}
+	for _, e := range p.Entries {
+		if e.ReceiptVersion != "" && e.ReceiptVersion != c.Version {
+			return "outdated"
+		}
+	}
+	return "installed"
 }

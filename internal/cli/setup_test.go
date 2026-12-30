@@ -38,7 +38,7 @@ func TestSetupPreviewsWithoutWrites(t *testing.T) {
 		empty(t, home)
 	}
 	for _, args := range [][]string{
-		{"setup"}, {"setup", "--yes", "--dry-run"}, {"install", "--yes"}, {"setup", "--command-mode", "bin", "--yes"},
+		{"setup"}, {"setup", "--yes", "--dry-run"}, {"install", "--yes", "--dry-run"}, {"setup", "--command-mode", "bin", "--yes"},
 		{"setup", "--manager-only"}, {"optimize", "--tool", "cursor"}, {"optimize", "--guidance", "off"},
 		{"doctor", "--command-mode", "auto"},
 	} {
@@ -136,7 +136,7 @@ func TestCustomProfileAndUnselectedClientsAreVisible(t *testing.T) {
 	home := sandbox(t)
 	elsewhere := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", elsewhere)
-	out := wizard(t, "y\n", "--tool", "claude-code")
+	out := wizard(t, "l standard\ny\n", "--tool", "claude-code")
 	containsAll(t, out, "CLAUDE_CONFIG_DIR", "12/12", "已跳过", "标准")
 	if _, err := os.Stat(filepath.Join(home, ".claude/skills/report-progress/SKILL.md")); err != nil {
 		t.Fatal(err)

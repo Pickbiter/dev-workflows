@@ -62,20 +62,24 @@ func guidanceFiles(home, version, method string) []file {
 	return nil
 }
 
-func availableGuidance(home *os.Root, t Tool, method string, owned bool, files []file) error {
+func (profiles Profiles) override() string {
+	return profiles.profile(adapters.Codex) + "/AGENTS.override.md"
+}
+
+func (profiles Profiles) availableGuidance(home *os.Root, t Tool, method string, owned bool, files []file) error {
 	var absent []string
 	var profile, env string
 	switch t {
 	case adapters.Codex:
-		profile, env = ".codex", "CODEX_HOME"
+		profile, env = profiles.profile(t), "CODEX_HOME"
 		if method == "agents-md" {
-			absent = append(absent, overridePath)
+			absent = append(absent, profiles.override())
 		}
 		if method == "session-start" && runtime.GOOS == "windows" {
 			return fmt.Errorf("此平台不自动配置 SessionStart")
 		}
 	case adapters.Claude:
-		profile, env = ".claude", "CLAUDE_CONFIG_DIR"
+		profile, env = profiles.profile(t), "CLAUDE_CONFIG_DIR"
 	case adapters.Cursor:
 		if !owned {
 			absent = append(absent, pluginDir)
@@ -135,7 +139,7 @@ func (p *Plan) guidance(s *state, t Tool, preference string, hook bool) error {
 	if !owned {
 		version = p.catalog.Version
 	}
-	files := guidanceFiles(root.Name(), version, method)
+	files := p.batch.profiles.guidance(root.Name(), version, method)
 	for _, f := range files {
 		g.Paths = append(g.Paths, f.name)
 	}
@@ -179,7 +183,7 @@ func (p *Plan) guidance(s *state, t Tool, preference string, hook bool) error {
 			}
 		}
 	}
-	err := availableGuidance(root, t, method, owned, files)
+	err := p.batch.profiles.availableGuidance(root, t, method, owned, files)
 	if err == nil && !owned && preference == "" {
 		err = fmt.Errorf("此前未能启用，可运行 %s 重新预检", p.Manager.Command(fmt.Sprintf("update --tool %s --guidance auto --dry-run", t)))
 	}
@@ -195,7 +199,7 @@ func (p *Plan) guidance(s *state, t Tool, preference string, hook bool) error {
 		return nil
 	}
 	if method == "agents-md" {
-		if err := p.batch.guard(overridePath, ""); err != nil {
+		if err := p.batch.guard(p.batch.profiles.override(), ""); err != nil {
 			return err
 		}
 	}

@@ -30,6 +30,7 @@ type step struct {
 }
 
 type batch struct {
+	profiles         Profiles
 	releasing        map[string]bool
 	root             *os.Root
 	command          string
@@ -172,7 +173,7 @@ func (p Plan) verify() error {
 	}
 	// Re-scan all discovery roots. A concurrent install can add an alias
 	// after preflight, including in a different client's compatibility root.
-	check := planner{home: b.root, releasing: b.releasing, catalog: p.catalog, aliases: make(aliasIndex), history: true}
+	check := planner{home: b.root, profiles: b.profiles, releasing: b.releasing, catalog: p.catalog, aliases: make(aliasIndex), history: true}
 	for _, e := range p.Entries {
 		if err := check.collisions(&e); err != nil {
 			return err

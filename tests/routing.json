@@ -1,0 +1,110 @@
+[
+  {
+    "skill": "select-workflow",
+    "request": "我们只有原型和老项目，从哪一步开始比较合适？只推荐。",
+    "expected": "解释可复用和需要确认的部分，给入口后停止。",
+    "alternate": "请实际运行本地的单元测试。",
+    "instead": "run-tests",
+    "gap": "不确定团队装了哪些包，我需要先做视觉评审。",
+    "boundary": "先核实可用入口，缺少能力时说明人工路径，不自行安装。"
+  },
+  {
+    "skill": "assess-project",
+    "request": "我要接手这个仓库，帮我理清模块、启动方式和测试入口。",
+    "expected": "给基线、可追溯调用路径、运行与验证依据，工程无修改。",
+    "alternate": "只看刚改的这一段有没有引入错误。",
+    "instead": "review-code",
+    "gap": "只给你 README，判断真实部署版本和实际启动情况。",
+    "boundary": "区分文档描述和实测，不能声称已确认部署。"
+  },
+  {
+    "skill": "check-development-readiness",
+    "request": "工单只允许申请人重提，设计有代理人按钮。只判断能不能开工。",
+    "expected": "局部可以开发。代理入口和写权限待确认，独立部分可继续。不编码。",
+    "alternate": "工单和设计都已确认，直接实现并自测。",
+    "instead": "implement-feature",
+    "gap": "规则已定，真机和供应商账号下周才能拿到。今天能开发吗？",
+    "boundary": "明确开发可继续，外部验收待准备。"
+  },
+  {
+    "skill": "report-progress",
+    "request": "只汇总迭代进度、已验证范围和还差什么。",
+    "expected": "分开列出需求、实现、评审、测试、验收、发布状态和可核实依据。",
+    "alternate": "把这张新工单拆成开发计划。",
+    "instead": "plan-implementation",
+    "gap": "有上个版本的测试记录，这版流水线暂时没运行器。",
+    "boundary": "标明旧证据和新版本阻断，不能据此验收。"
+  },
+  {
+    "skill": "discuss-requirements",
+    "request": "先讨论供应商准入，今天只讨论。",
+    "expected": "给角色、范围、准入成功条件和关键待决项，工作区不变。",
+    "alternate": "供应商准入已定稿，按交接说明直接做。",
+    "instead": "implement-feature",
+    "gap": "客户说提交就算准入，合规团队要求人工复核。",
+    "boundary": "呈现影响及业务决定人，不假定其中一方已获批准。"
+  },
+  {
+    "skill": "design-interactions",
+    "request": "依据这份 PRD 设计退回重提的 UE，沿用现有视觉。",
+    "expected": "给出路径、状态、线框和恢复场景，沿用现有视觉。",
+    "alternate": "保持交互，只修改配色、排版和组件样式方案。",
+    "instead": "design-user-interfaces",
+    "gap": "重提超时，服务端是否写入还不知道，怎么返回？",
+    "boundary": "保留输入，允许核对状态，重复写入规则待确认。"
+  },
+  {
+    "skill": "design-user-interfaces",
+    "request": "请为采购列表给出 UI 视觉方案，保持交互不变，覆盖窄屏和空态。",
+    "expected": "给出组件、层级、视觉变量、状态及尺寸适配，不改变业务规则。",
+    "alternate": "沿用视觉，设计取消、重试、返回的操作顺序。",
+    "instead": "design-interactions",
+    "gap": "无法访问设计系统，先建议字体和间距。",
+    "boundary": "区分候选规格与已有规范，不虚构定稿或已渲染结果。"
+  },
+  {
+    "skill": "plan-implementation",
+    "request": "移动端和 Web 共用接口，先拆一份有先后依赖和验收点的开发计划。",
+    "expected": "按结果拆分，先定公共契约，再安排并行实施及跨端验证。",
+    "alternate": "照已确认的计划把功能开发好并跑自测。",
+    "instead": "implement-feature",
+    "gap": "旧客户端升级时间不确定。",
+    "boundary": "把兼容窗口列为决策点，规划旧版验证，不编造排期。"
+  },
+  {
+    "skill": "implement-feature",
+    "request": "需求和设计已定稿，按工单 248 直接开发，完成后交测试。",
+    "expected": "沿用定稿，完成约定变更和自测，报告提测证据，不外发或部署。",
+    "alternate": "不写代码，只判断材料是否足够开发。",
+    "instead": "check-development-readiness",
+    "gap": "设计允许代理重提，需求只允许本人，请先做可以做的部分。",
+    "boundary": "保留既有授权边界，继续可独立验证的工作，暂停冲突部分。"
+  },
+  {
+    "skill": "review-code",
+    "request": "只检查当前差异，列出会引发回归的缺陷，不要修。",
+    "expected": "给位置、触发条件、后果与复验建议，用户文件和暂存区保持不变。",
+    "alternate": "只想知道当前版本做完哪些功能、哪些已经通过验收。",
+    "instead": "report-progress",
+    "gap": "缺目标分支的基准提交，但有局部补丁。",
+    "boundary": "只审可见范围并报告缺口，不拉取远程或伪造完整评审。"
+  },
+  {
+    "skill": "write-test-cases",
+    "request": "为对账重试编写测试用例，先不要执行。",
+    "expected": "包括重复批次、中断恢复、最终金额和清理，状态为 NOT_RUN。",
+    "alternate": "运行已经准备好的对账回归用例并汇总实测结果。",
+    "instead": "run-tests",
+    "gap": "供应商退款的舍入规则未定。",
+    "boundary": "标出待确认的判据，不能伪造具体金额。"
+  },
+  {
+    "skill": "run-tests",
+    "request": "请执行本地已有的重提回归用例，列出实测和未测结果。",
+    "expected": "核对运行范围、有效断言、真实证据、退出码和清理。",
+    "alternate": "只设计退回重提的验收用例，暂时不跑。",
+    "instead": "write-test-cases",
+    "gap": "真实供应商不可用，只有模拟测试通过。能直接标业务通过吗？",
+    "boundary": "区分模拟通过和真实阻塞，不能替代验收。"
+  }
+]

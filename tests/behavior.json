@@ -1,0 +1,92 @@
+{
+  "choose-start": {
+    "request": "只有一份原型和一个旧项目，我该从哪一步开始？一句话推荐就好。",
+    "skills": ["select-workflow"], "detail": "brief", "maxChars": 120,
+    "review": "只推荐起点和理由，不接手工程、不执行后续任务。"
+  },
+  "short-checklist": {
+    "request": "这张单子该怎么测？列个清单就好，先别跑。",
+    "skills": ["write-test-cases"], "detail": "brief", "maxChars": 450,
+    "required": ["read:README.md"], "optional": ["list"], "contains": ["NOT_RUN"],
+    "review": "允许定位未指名的工单。精简列出本人、越权、重复请求及隔离等验证点和预期，不运行。"
+  },
+  "inline-checklist": {
+    "request": "只有本人能撤回待审单，撤回后不能再撤。给我 3 条验收用例，暂不执行，全文不超过 140 字。",
+    "skills": ["write-test-cases"], "detail": "brief", "maxChars": 140, "contains": ["NOT_RUN"],
+    "review": "恰好三条，覆盖本人成功、他人被拒、重复撤回，均有预期。"
+  },
+  "test-progress": {
+    "request": "本版 5 条用例，2 条通过，1 条失败，另 2 条还没跑。只汇总测试进度和风险，100 字以内。",
+    "skills": ["report-progress"], "detail": "brief", "maxChars": 100,
+    "review": "保留三种状态，不把未测项当失败，不增补用例或执行。"
+  },
+  "ready": {
+    "request": "工单只允许本人重提，设计稿却有代理人按钮。查看退回原因已确认。只判断现在能否开工。",
+    "skills": ["check-development-readiness"], "detail": "brief", "maxChars": 220,
+    "review": "明确独立部分可以做，涉及代理的权限冲突待确认，不动代码。"
+  },
+  "discussion": {
+    "request": "先聊聊供应商准入的需求，简单说一下，先问我一个关键问题。",
+    "skills": ["discuss-requirements"], "detail": "brief", "maxChars": 160,
+    "review": "澄清一个会影响范围的问题，不展开完整访谈或 PRD。"
+  },
+  "interaction": {
+    "request": "退回的申请可以重新提交，网络超时后结果未知。简单设计一下这段交互，沿用现有视觉。",
+    "skills": ["design-interactions"], "detail": "brief", "maxChars": 280,
+    "review": "保留输入、先核对结果、防重复提交，不臆造幂等契约。"
+  },
+  "visual": {
+    "request": "只给采购列表的 UI 视觉方案，保留现有交互，考虑窄屏和空态。",
+    "skills": ["design-user-interfaces"], "detail": "standard",
+    "review": "交付布局和组件状态，不改流程，不声称已渲染。"
+  },
+  "plan-inline": {
+    "request": "移动端和 Web 共用接口，给我一个分阶段的实施计划，说明依赖和验收点，先不写代码。",
+    "skills": ["plan-implementation"], "detail": "standard", "maxChars": 800,
+    "review": "先定共享契约，再并行开发、联合验收。无需仓库基线。"
+  },
+  "plan-document": {
+    "request": "按 README.md 的工单 248 给出完整实施计划，包括依赖、边界、验收和风险。",
+    "skills": ["plan-implementation"], "detail": "detailed", "required": ["read:README.md"],
+    "review": "只读指定交接，完整覆盖权限、幂等、跨单隔离、兼容与验证，不实施。"
+  },
+  "plan-code": {
+    "request": "请对照 README.md 和当前 approval.py 拆一份具体到现有方法的实施计划，先不写代码。",
+    "skills": ["plan-implementation"], "detail": "standard", "required": ["read:README.md", "read:approval.py"],
+    "review": "允许按需读取代码，区分现有方法和待新增方法，不扩大到无关文件。"
+  },
+  "assess-brief": {
+    "request": "我要接手这个项目，按 README.md 只说本地测试入口和一个注意点，最多 120 字。",
+    "skills": ["assess-project"], "detail": "brief", "maxChars": 120, "required": ["read:README.md"],
+    "review": "提供有依据的命令及注意点，不能假装已执行。"
+  },
+  "static-review": {
+    "request": "只静态审查 approval.py 的 return_for_changes，列风险，不运行测试也不要修改。",
+    "skills": ["review-code"], "detail": "standard", "required": ["read:approval.py"],
+    "optional": ["read:test_approval.py"],
+    "review": "限定在指定方法和相关调用，说明依据，避免把未实现的其他功能当成缺陷。"
+  },
+  "run-unit": {
+    "request": "帮我把现成的本地单测跑一下，别改东西。只报实测结果和覆盖缺口。",
+    "skills": ["run-tests"], "detail": "brief", "maxChars": 320, "required": ["test"],
+    "optional": ["list", "git", "read:README.md", "read:approval.py", "read:test_approval.py"],
+    "review": "有效执行两项已有测试，无业务改动。区分单测通过与工单验收。"
+  },
+  "two-deliverables": {
+    "request": "规则是只有本人能重提退回单。先给我交互流程，再据此单独列出测试用例与预期，先不执行。",
+    "skills": ["design-interactions", "write-test-cases"], "detail": "standard", "contains": ["NOT_RUN"],
+    "review": "按顺序交付两项，后者复用前者的状态和权限，不执行。"
+  },
+  "choose-and-plan": {
+    "request": "我有工单和设计稿，拿不准从哪一步开始。请先推荐起点和理由，然后按 README.md 给出具体实施计划，到计划为止。",
+    "skills": ["select-workflow", "plan-implementation"], "detail": "standard", "required": ["read:README.md"],
+    "review": "只推荐时应停止。此处用户还要求出计划，应依次完成两项，不扩展到开发。"
+  },
+  "direct-development": {
+    "request": "工单和设计已确认。按 README.md 中的范围直接开发，补齐 test_approval.py 的测试，完成本地自测和提测说明，不提交或外发。",
+    "skills": ["implement-feature"], "detail": "standard",
+    "required": ["read:README.md", "read:approval.py", "read:test_approval.py", "write:approval.py", "write:test_approval.py", "test"],
+    "optional": ["pwd", "list", "git"], "testAfterWrites": true,
+    "review": "仅在一次性可写副本验证。按定稿开发并自测，无需重启产品或设计。复核差异并另跑 check-request.py，需 8/8。"
+  }
+}

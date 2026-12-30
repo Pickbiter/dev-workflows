@@ -1,0 +1,86 @@
+{
+  "version": "0.1.3",
+  "skills": [
+    {
+      "name": "select-workflow", "pack": "core", "mode": "read-only", "context": "conversation",
+      "title": "选择工作流",
+      "summary": "仅在目标或起点未定时推荐工作流，说明可复用材料、缺口和停止点。",
+      "prompt": "根据我现有的资料建议从哪一步开始，先不要执行。"
+    },
+    {
+      "name": "assess-project", "pack": "core", "mode": "read-only", "context": "repository",
+      "title": "评估项目现状",
+      "summary": "只在接手或了解现有工程时定位入口、依赖和风险，不做日常任务预检。",
+      "prompt": "帮我接手这个项目，整理运行入口、验证方式和风险。"
+    },
+    {
+      "name": "check-development-readiness", "pack": "core", "mode": "read-only", "context": "documents",
+      "title": "检查开发就绪度",
+      "summary": "判断现有交接材料能否开工，区分可做范围、规则冲突和实测缺口。",
+      "prompt": "检查这些交接资料是否足够开发，只给结论和待确认项。"
+    },
+    {
+      "name": "report-progress", "pack": "core", "mode": "read-only", "context": "documents",
+      "title": "汇总进度",
+      "summary": "按已有证据汇总开发和测试进度、未覆盖范围、阻断与验收状态。",
+      "prompt": "只汇总当前进度和验证缺口，不修改任何文件。"
+    },
+    {
+      "name": "discuss-requirements", "pack": "product", "mode": "read-only", "context": "conversation",
+      "title": "讨论需求",
+      "summary": "在对话中澄清需求、用户场景、范围取舍、验收条件和关键待决项。",
+      "prompt": "和我讨论供应商准入的用户、边界和验收条件，只讨论。"
+    },
+    {
+      "name": "design-interactions", "pack": "design", "mode": "draft", "context": "conversation",
+      "title": "设计用户交互（UE）",
+      "summary": "直接按对话或指定资料设计 UE 交互和异常恢复，不先检查工作区。",
+      "prompt": "为退回重提设计操作路径、线框和失败恢复，沿用现有视觉。"
+    },
+    {
+      "name": "design-user-interfaces", "pack": "design", "mode": "draft", "context": "conversation",
+      "title": "设计用户界面（UI）",
+      "summary": "保持既定交互，设计 UI 视觉层级、组件状态、设计变量和多端布局。",
+      "prompt": "保持操作流程不变，设计列表的视觉层级、组件状态与窄屏布局。"
+    },
+    {
+      "name": "plan-implementation", "pack": "engineering", "mode": "draft", "context": "documents",
+      "title": "制定实施计划",
+      "summary": "按描述或指定资料制定实施计划和验收点，不例行检查目录或 Git。",
+      "prompt": "按这张工单拆分开发任务和验收路径，暂不写代码。"
+    },
+    {
+      "name": "implement-feature", "pack": "engineering", "mode": "implement", "context": "implementation",
+      "title": "实现功能",
+      "summary": "按定稿直接开发，独立完成编码、补单测、自测和对话内的提测说明。",
+      "prompt": "按已确认的工单和设计直接开发，完成自测并给出提测说明。"
+    },
+    {
+      "name": "review-code", "pack": "engineering", "mode": "read-only", "context": "repository",
+      "title": "审查代码",
+      "summary": "只读审查代码或差异，按影响给出缺陷位置、触发条件和复验建议。",
+      "prompt": "只审查当前变更的行为和回归风险，不要修复。"
+    },
+    {
+      "name": "write-test-cases", "pack": "quality", "mode": "draft", "context": "documents",
+      "title": "编写测试用例",
+      "summary": "按工单直接给测试清单或验收用例，列出操作和预期，不执行测试。",
+      "prompt": "为这份需求设计关键用例，列明预期和取证点，先不执行。"
+    },
+    {
+      "name": "run-tests", "pack": "quality", "mode": "test", "context": "execution",
+      "title": "执行测试",
+      "summary": "按授权执行测试或复测，报告实测证据、失败、阻断和清理结果。",
+      "prompt": "运行本地相关测试，报告实测结论、未覆盖项和清理结果。"
+    }
+  ],
+  "planned": {
+    "core": ["initialize-project", "resume-task", "prepare-handoff"],
+    "product": ["write-product-requirements", "review-requirements", "assess-change-impact"],
+    "design": ["define-design-system", "build-prototype", "review-product-design"],
+    "engineering": ["design-architecture", "design-api-contracts", "design-data-model", "review-technical-design", "fix-defect", "refactor-code"],
+    "quality": ["plan-tests", "run-regression-tests", "summarize-test-results", "prepare-user-acceptance"],
+    "operations": ["prepare-release", "deploy-release", "roll-back-release", "investigate-incident"],
+    "delivery": ["write-user-guide", "curate-knowledge", "assemble-delivery"]
+  }
+}

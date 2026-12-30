@@ -22,6 +22,8 @@ var legacy = func() map[string]map[string]string {
 		panic(err)
 	}
 	m["0.1.0"] = m["0.1.1"]
+	// 0.1.3 added the manager, but kept the 0.1.2 skill payload.
+	m["0.1.3"] = m["0.1.2"]
 	return m
 }()
 

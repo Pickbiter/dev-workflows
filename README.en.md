@@ -2,32 +2,19 @@
 
 Bring 12 development skills to Codex, Claude Code and Cursor. Install once for your user account, then use the skills across repositories. Start with an idea, design an interaction, review a patch, or go straight from an approved ticket and UI design to implementation and local tests.
 
-[中文](README.md) · [Download v0.1.3](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.3) · [MIT](LICENSE)
+[中文](README.md) · [Download v0.1.4](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.4) · [MIT](LICENSE)
 
 The CLI output, skill instructions, menus and detailed guides are primarily in Chinese. You can request an English response in your prompt.
 
 ## Install
 
-1. Download a ZIP from the [release assets](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.3) for `darwin` (macOS), `windows` or `linux`. Choose `arm64` for Apple silicon or another ARM64 system, and `amd64` for x86-64. The release includes a standalone executable. The source archives require a build.
-2. Compare the ZIP's SHA-256 with the matching entry in [SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.3/SHA256SUMS). Use `shasum -a 256 FILE.zip` on macOS, `sha256sum FILE.zip` on Linux or `Get-FileHash FILE.zip -Algorithm SHA256` in PowerShell. This release has no development certificate signature or notarization.
-3. Extract the ZIP and open a terminal in that directory. Keep this copy for upgrades and removal.
+1. Download a ZIP from the [release assets](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.4) for `darwin` (macOS), `windows` or `linux`. Choose `arm64` for Apple silicon or another ARM64 system, and `amd64` for x86-64. The release includes a standalone executable. The source archives require a build.
+2. Compare the ZIP's SHA-256 with the matching entry in [SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.4/SHA256SUMS). Use `shasum -a 256 FILE.zip` on macOS, `sha256sum FILE.zip` on Linux or `Get-FileHash FILE.zip -Algorithm SHA256` in PowerShell. This release has no development certificate signature or notarization.
+3. Extract the entire archive. On macOS, double-click `安装工作流.command`. On Windows, double-click `dev-workflows.exe`. Or run `./dev-workflows setup` in the extracted folder on macOS or Linux, or `.\dev-workflows.exe setup` in PowerShell.
+4. Check the clients and packs. The wizard selects detected or registered clients and all 12 skills. A profile directory can outlive the app. Use `t 1,3` to pick Codex and Cursor, `t all` to select all three even when detection misses one, or `p 4,5` for engineering and quality plus core. Type `d` for file paths. Confirm with `y` or press Enter to cancel.
+5. Check the per-client totals. Expect `12/12` for a full install. Reload Cursor and start a fresh conversation. Skills work independently of your terminal PATH.
 
-For a **new installation**, preview all 12 skills for the clients detected on your machine.
-
-```sh
-./dev-workflows install --tool all --pack all --dry-run
-```
-
-Check the paths and selected clients. To install for one client, replace `all` after `--tool` with `codex`, `claude-code` or `cursor` in both commands. Run the following when ready.
-
-```sh
-./dev-workflows install --tool all --pack all
-./dev-workflows doctor
-```
-
-In Windows PowerShell use `.\dev-workflows.exe` in place of `./dev-workflows`. The manager is installed to `~/.local/bin`. It leaves your shell settings and `PATH` unchanged. Use the executable in the extracted directory if your shell cannot find it.
-
-For a team with approved requirements and designs, `--pack engineering --pack quality` installs nine skills including `core`. Omitting `--pack` installs the four core skills. The other packs are `product` and `design`.
+For automation, preview with `./dev-workflows setup --tool codex --dry-run`. Replace `--dry-run` with `--yes` to apply. The original `install` command still defaults to the four core skills. If you need the manager outside the extracted folder, run `"$HOME/.local/bin/dev-workflows" doctor` or `& "$HOME\.local\bin\dev-workflows.exe" doctor` in PowerShell. Setup preserves existing profiles and PATH. It can create a launcher in an existing private `~/bin` already on PATH. Use `--command-mode off` to skip the launcher.
 
 ## Try a skill
 
@@ -47,19 +34,22 @@ Try `design-interactions` for an app's offline retry flow, `implement-feature` f
 
 ## Manage an installation
 
-For upgrades from 0.1.0 through 0.1.2, use the **newly extracted executable**. Each command below is a separate preview. Review the output and remove `--dry-run` from the one you intend to run.
+For upgrades from 0.1.0 through 0.1.3, use the **newly extracted executable**. Each command below is a separate preview. Review the output and remove `--dry-run` from the one you intend to run.
 
 ```sh
-./dev-workflows update --version 0.1.3 --dry-run
+./dev-workflows update --version 0.1.4 --dry-run
+./dev-workflows optimize --dry-run
 ./dev-workflows rollback --dry-run
 ./dev-workflows recover --dry-run
 ./dev-workflows uninstall --scope user --dry-run
 ```
 
-- Updates use bundled content and keep the installed client and pack selections. Rollback covers the last effective update. Use `recover` for interrupted changes reported by `doctor`.
+- Updates use bundled content and keep the installed client and pack selections. Rollback covers the last effective update or optimization. Use `recover` for interrupted changes reported by `doctor`.
 - New installations try to add [session guidance](docs/session-guidance.md) where this can be done safely. Use `--guidance off` to skip it. Upgrades keep existing preferences unless you explicitly select `--guidance auto` or another mode.
 - The manager targets standard local user directories. It stops on conflicts with managed content and leaves existing personal instructions intact. Project-level installation and automatic downloads are outside the scope of this release.
 - Cursor rule activation needs verification in the editor. Both Windows packages have been cross-compiled and checked as archives. Native Windows execution remains unverified.
+
+If you installed Cursor first, `optimize` can replace registered standalone copies with shared packs of the same version. Preview the affected files and provider. An effective `update` or `optimize` replaces the single rollback snapshot. The ZIP includes the practice project and its Python acceptance checks.
 
 ## Build from source
 

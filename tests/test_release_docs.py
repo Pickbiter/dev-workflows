@@ -4,14 +4,19 @@ import json
 from pathlib import Path
 import re
 import runpy
+import sys
 import tempfile
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = runpy.run_path(str(ROOT / "scripts/build-release.py"))
+sys.path.insert(0, str(ROOT / "scripts"))
+try:
+    BUILD = runpy.run_path(str(ROOT / "scripts/build-release.py"))
+    from release_assets import REPO
+finally:
+    sys.path.pop(0)
 CATALOG = json.loads((ROOT / "skills/catalog.json").read_bytes())
-REPO = "https://github.com/Pickbiter/dev-workflows"
 
 
 def links(text):

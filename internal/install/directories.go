@@ -21,6 +21,9 @@ func validateDirs(c skills.Catalog, dirs []string) error {
 	valid := map[string]bool{}
 	add := func(name string) { parents(name, func(d string) { valid[d] = true }) }
 	add(managerPath())
+	for _, file := range commandFiles() {
+		add(file.name)
+	}
 	add(statePath)
 	add(bindingPath(adapters.Cursor, "core"))
 	for _, t := range adapters.Tools {
@@ -76,6 +79,9 @@ func (b *batch) directories(c skills.Catalog, reg inventory, s *state, keep bool
 	mark := func(name string) { parents(name, func(dir string) { retained[dir] = true }) }
 	if keep {
 		mark(managerPath())
+		if entry, ok := commandFiles()[s.CommandMode]; ok {
+			mark(entry.name)
+		}
 		mark(statePath)
 		for k, source := range reg {
 			mark(marker(k.tool, k.pack))

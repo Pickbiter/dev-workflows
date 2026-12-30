@@ -70,9 +70,14 @@ func allowedFiles(home string, c skills.Catalog) pins {
 		}
 	}
 	for _, method := range []string{"agents-md", "user-rule", "local-plugin", "session-start"} {
-		for _, f := range guidanceFiles(home, c.Version, method) {
-			add(f)
+		for _, version := range []string{c.Version, "0.1.3"} {
+			for _, f := range guidanceFiles(home, version, method) {
+				add(f)
+			}
 		}
+	}
+	for _, f := range commandFiles() {
+		add(f)
 	}
 	return m
 }
@@ -82,7 +87,7 @@ func loadLog(home *os.Root, c skills.Catalog, raw []byte, pending bool) (undoLog
 	if err := decode(raw, &log); err != nil {
 		return log, err
 	}
-	if log.Format != 1 || len(log.Steps) == 0 || !slices.Contains([]string{"install", "uninstall", "update", "rollback"}, log.Command) || (!pending && log.Command != "update") {
+	if log.Format != 1 || len(log.Steps) == 0 || !slices.Contains([]string{"install", "uninstall", "update", "optimize", "rollback"}, log.Command) || (!pending && log.Command != "update" && log.Command != "optimize") {
 		return log, fmt.Errorf("不支持的恢复记录")
 	}
 	if err := validateDirs(c, log.Created); err != nil {
@@ -112,6 +117,11 @@ func loadLog(home *os.Root, c skills.Catalog, raw []byte, pending bool) (undoLog
 		if d.Before == nil {
 			parents(d.Path, func(dir string) { newParents[dir] = true })
 		}
+		for mode, entry := range commandFiles() {
+			if d.Path == entry.name && ((d.Before != nil && !sameMode(d.Before.Mode, entryMode(mode))) || (d.After != "" && !sameMode(d.AfterMode, entryMode(mode)))) {
+				return log, fmt.Errorf("管理命令入口权限不符")
+			}
+		}
 		if d.Before != nil && d.Before.Mode != d.Before.Mode.Perm() {
 			return log, fmt.Errorf("%s 文件模式无效", d.Path)
 		}
@@ -129,11 +139,10 @@ func loadLog(home *os.Root, c skills.Catalog, raw []byte, pending bool) (undoLog
 				}
 			}
 		case managerPath():
-			// No previous release shipped a persistent manager. When
-			// recovering an interrupted removal, only restore this build.
+			// Only this executable or a pinned prior release may be restored.
 			if d.Before != nil {
 				exe, err := executable()
-				if err != nil || digest(exe) != hashOf(d.Before) || !sameMode(d.Before.Mode, 0700) {
+				if err != nil || (digest(exe) != hashOf(d.Before) && !previousManager(hashOf(d.Before))) || !sameMode(d.Before.Mode, 0700) {
 					return log, fmt.Errorf("需要使用与原管理器一致的发布包恢复")
 				}
 			}
@@ -158,8 +167,8 @@ func (p *Plan) checkpoint(prev *image) error {
 	if len(b.steps) == 0 || b.command == "doctor" {
 		return nil
 	}
-	if b.command == "update" {
-		log := undoLog{Format: 1, Command: "update", Steps: b.steps, Created: b.created}
+	if b.command == "update" || b.command == "optimize" {
+		log := undoLog{Format: 1, Command: b.command, Steps: b.steps, Created: b.created}
 		for _, e := range p.Entries {
 			log.Targets = append(log.Targets, target{e.Tool, e.Pack})
 		}
@@ -270,7 +279,7 @@ func (p *Plan) knownManager(hash string) bool {
 	// A first installation can stop between placing the executable and
 	// writing state.json. The same release still identifies its own bytes.
 	exe, err := executable()
-	return err == nil && digest(exe) == hash
+	return previousManager(hash) || (err == nil && digest(exe) == hash)
 }
 
 // Re-enter the same activation preflight as install. A rule restored from
@@ -279,6 +288,27 @@ func (p *Plan) knownManager(hash string) bool {
 func (p *Plan) rollbackTarget(log *undoLog, current state) error {
 	b := p.batch
 	wanted := current
+	if log.Command == "optimize" {
+		// The reverse transaction verifies the standalone layout after
+		// restoring it. Do not reuse directories later created by the user.
+		for i := range p.Entries {
+			e := &p.Entries[i]
+			if e.Tool != adapters.Cursor {
+				continue
+			}
+			e.Source, e.Root = e.Tool, e.Tool.Root()
+			for _, name := range e.Skills {
+				dir := e.Root + "/" + name
+				fi, err := inspect(b.root, dir)
+				if err != nil {
+					return err
+				}
+				if fi != nil {
+					return fmt.Errorf("回滚目标 %s 已存在，保留现场", dir)
+				}
+			}
+		}
+	}
 	var index *image
 	for i := range log.Steps {
 		d := &log.Steps[i]
@@ -300,7 +330,7 @@ func (p *Plan) rollbackTarget(log *undoLog, current state) error {
 		if method == "" || method == "blocked" {
 			continue
 		}
-		files := guidanceFiles(b.root.Name(), wanted.Version, method)
+		files := guidanceFiles(b.root.Name(), wanted.guidanceVersion(t), method)
 		owned := current.Guidance[t] == method
 		if err := availableGuidance(b.root, t, method, owned, files); err != nil {
 			return fmt.Errorf("无法还原 %s 协作约定（%w）", t, err)

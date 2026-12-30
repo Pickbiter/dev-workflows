@@ -69,7 +69,7 @@ func inventoryOf(home *os.Root, c skills.Catalog, s state) (inventory, error) {
 					(t != adapters.Cursor && hint.Source != t) || (m[k] != "" && m[k] != hint.Source) {
 					return nil, fmt.Errorf("%s 来源异常，保留原状", name)
 				}
-				if hint.Version == c.Version && (s.Manager == "" || !slices.Contains(s.Packs[t], pack)) {
+				if validStateVersion(c, hint.Version) && (s.Manager == "" || !slices.Contains(s.Packs[t], pack)) {
 					return nil, fmt.Errorf("%s 缺少对应的 %s 登记，请保留现场并核对管理器状态", name, statePath)
 				}
 				m[k] = hint.Source

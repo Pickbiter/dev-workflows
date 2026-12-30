@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"dev-workflows/internal/adapters"
+	"dev-workflows/internal/install"
 )
 
 func (r result) print(w io.Writer) {
@@ -28,33 +31,28 @@ func (r result) print(w io.Writer) {
 			n += len(names)
 		}
 		fmt.Fprintf(w, "本次列出 %d 个可用技能。另有 %d 项计划，未开放。\n", len(r.Catalog), n)
-		fmt.Fprintln(w, "查看已安装版本与文件状态请运行 dev-workflows doctor。")
+		fmt.Fprintf(w, "查看已安装版本与文件状态，请在解压目录运行 %s。\n", install.BundleCommand("doctor"))
 		return
 	}
 	fmt.Fprintf(w, "用户级 · %s\n", r.Home)
 	for _, client := range r.Clients {
+		hint := clientHint(client)
 		if !client.Selected {
-			fmt.Fprintf(w, "%-12s 未直接选择\n", client.Tool)
+			fmt.Fprintf(w, "%-12s 未纳入本次范围 · %s\n", client.Tool, hint)
 			continue
 		}
-		hint := client.Evidence
-		if hint == "" {
-			hint = "未检测到客户端，可准备或核对此目录，实际加载待确认"
-		}
-		if client.Version != "" {
-			hint = client.Version + " · " + hint
-		}
 		fmt.Fprintf(w, "%-12s %s\n", client.Tool, hint)
+		if client.CustomProfile != "" {
+			fmt.Fprintf(w, "  %s 指向自定义目录，仅核对标准位置。\n", client.CustomProfile)
+		}
 	}
 	if r.Plan == nil {
 		return
 	}
-	states := map[string]string{"missing": "未安装", "installed": "已安装", "ok": "已核对", "conflict": "冲突", "unknown": "选装范围待核实",
-		"create": "拟新增", "remove": "拟移除", "update": "拟升级", "updated": "已升级", "removed": "已移除", "blocked": "未能启用", "off": "未启用", "absent": "未安装", "unmanaged": "未托管"}
-	if r.DryRun {
-		states["missing"] = "拟新增"
-	}
 	for _, e := range r.Plan.Entries {
+		if r.interactive && r.Applied && r.Error == "" {
+			break
+		}
 		shared := ""
 		if e.Source != e.Tool {
 			shared = "（复用 " + string(e.Source) + "）"
@@ -64,7 +62,10 @@ func (r result) print(w io.Writer) {
 		} else if e.ReceiptVersion != "" && e.ReceiptVersion != r.Version {
 			shared += "（登记版本 " + e.ReceiptVersion + "）"
 		}
-		label := states[e.State]
+		label := statusLabel(e.State)
+		if r.DryRun && e.State == "missing" {
+			label = "拟新增"
+		}
 		if e.Repair != "" && e.State == "missing" {
 			label = "登记缺失"
 		}
@@ -83,20 +84,19 @@ func (r result) print(w io.Writer) {
 		fmt.Fprintln(w, "  "+strings.Join(names, "  "))
 	}
 	if m := r.Plan.Manager; m != nil {
-		fmt.Fprintf(w, "[%s] 管理器 · ~/%s\n", states[m.Status], m.Path)
-		if m.Status == "installed" || m.Status == "create" {
-			if m.Shadowed {
-				fmt.Fprintln(w, "  PATH 中存在其他同名程序，请核对命令来源。")
-			}
-			if !m.OnPath || m.Shadowed {
-				fmt.Fprintf(w, "  请直接运行 ~/%s doctor。不会自动修改 PATH 或 shell 配置。\n", m.Path)
-			}
-		} else if m.Status == "absent" && r.Command == "doctor" && len(r.Plan.Entries) > 0 {
-			fmt.Fprintln(w, "  可从目标发布包运行 ./dev-workflows update --dry-run 预览原地升级，或用 install --manager-only 单独安装管理器。")
+		printManager(w, *m, r.DryRun)
+		if m.Status == "absent" && r.Command == "doctor" && len(r.Plan.Entries) > 0 {
+			fmt.Fprintf(w, "  可在目标版本解压目录运行 %s 预览原地升级。\n", install.BundleCommand("update --dry-run"))
+		}
+		if m.Status == "installed" && m.Version != "" && m.Version != r.Version {
+			fmt.Fprintf(w, "  已装管理器为 %s。请在新包解压目录运行 %s。\n", m.Version, install.BundleCommand("update --dry-run"))
 		}
 	}
+	if len(r.Plan.Optimizations) > 0 && r.Command != "optimize" {
+		fmt.Fprintf(w, "可检查 %d 个 Cursor 独立能力包的共享条件。不会自动合并。预览命令如下\n  %s\n", len(r.Plan.Optimizations), r.Plan.Manager.Command("optimize --dry-run"))
+	}
 	for _, g := range r.Plan.Guidance {
-		fmt.Fprintf(w, "[%s] %s 协作约定", states[g.Status], g.Tool)
+		fmt.Fprintf(w, "[%s] %s 协作约定", statusLabel(g.Status), g.Tool)
 		for _, name := range g.Paths {
 			fmt.Fprint(w, " · ~/"+name)
 		}
@@ -105,10 +105,25 @@ func (r result) print(w io.Writer) {
 			fmt.Fprintln(w, "  "+g.Reason)
 		}
 		if g.Status == "blocked" {
-			fmt.Fprintln(w, "  可运行 dev-workflows guidance 查看约定，按需用于当前会话。")
+			if r.DryRun {
+				fmt.Fprintf(w, "  在解压目录查看约定，按需用于当前会话\n  %s\n", install.BundleCommand("guidance"))
+			} else {
+				fmt.Fprintf(w, "  查看约定，按需用于当前会话\n  %s\n", r.Plan.Manager.Command("guidance"))
+			}
 		}
 	}
-	if msg := map[string]string{"save": "本次升级会保存一份回滚快照，取代上一份。", "available": "有可用升级快照。", "discard": "此次变更将清除上一份升级快照。", "restore": "恢复至上次升级之前，完成后清除该快照。"}[r.Plan.Checkpoint]; msg != "" {
+	if msg := map[string]string{"save": "本次变更会保存一份回滚快照，取代上一份。", "available": "有可用回滚快照。", "discard": "此次变更将清除上一份回滚快照。", "restore": "恢复至上次升级或整理之前，完成后清除该快照。"}[r.Plan.Checkpoint]; msg != "" {
+		if r.Applied {
+			if r.Plan.Checkpoint == "save" {
+				msg = "已保存一份回滚快照。"
+			}
+			if r.Plan.Checkpoint == "discard" {
+				msg = "已清除上次回滚快照。"
+			}
+			if r.Plan.Checkpoint == "restore" {
+				msg = "已恢复原状并清除本次使用的快照。"
+			}
+		}
 		fmt.Fprintln(w, msg)
 	}
 	if r.DryRun {
@@ -117,6 +132,7 @@ func (r result) print(w io.Writer) {
 			fmt.Fprintf(w, "  %s ~/%s\n", labels[change.Action], change.Path)
 		}
 	}
+	r.summary(w)
 	if r.Error != "" {
 		return
 	}
@@ -125,9 +141,69 @@ func (r result) print(w io.Writer) {
 		fmt.Fprintln(w, "文件与登记一致。客户端菜单、实际触发和业务结果需分别验证。")
 	case r.DryRun:
 		fmt.Fprintf(w, "预览结束，拟新增 %d、替换 %d、移除 %d 个文件。未写入。\n", r.Plan.Count, r.Plan.Updated, r.Plan.Removed)
+	case r.Command == "optimize" && len(r.Plan.Changes) == 0:
+		fmt.Fprintln(w, "没有可合并的同版本 Cursor 独立副本。")
 	case len(r.Plan.Changes) == 0 && r.Command != "recover":
 		fmt.Fprintln(w, "内容一致，无需变更。")
 	default:
 		fmt.Fprintf(w, "已核对变更，新增 %d、替换 %d、移除 %d 个文件。请在目标工具的新会话中验证效果。\n", r.Plan.Count, r.Plan.Updated, r.Plan.Removed)
+	}
+}
+
+var states = map[string]string{"share": "拟改为共享", "shared": "已改为共享", "missing": "未安装", "installed": "已安装", "ok": "已核对", "conflict": "冲突", "unknown": "选装范围待核实",
+	"create": "拟新增", "remove": "拟移除", "update": "拟升级", "updated": "已升级", "removed": "已移除", "blocked": "未能启用", "off": "未启用", "absent": "未安装", "unmanaged": "未托管"}
+
+func statusLabel(status string) string {
+	if label := states[status]; label != "" {
+		return label
+	}
+	return status
+}
+func clientHint(c adapters.Client) string {
+	if c.Evidence == "" {
+		if c.Registered {
+			return "仅有安装登记，客户端存在性待确认"
+		}
+		if c.Selected {
+			return "手动指定，未检测到本地客户端"
+		}
+		return "未检测到客户端，可手动指定目标"
+	}
+	what := map[string]string{"cli": "CLI", "bundled-cli": "内置 CLI", "profile": "仅检测到配置目录", "application": "本地应用"}[c.Kind]
+	if c.Version != "" {
+		what += " " + c.Version
+	}
+	return what + " · " + c.Evidence
+}
+func printManager(w io.Writer, m install.Manager, preview bool) {
+	fmt.Fprintf(w, "[%s] 管理器 · ~/%s\n", statusLabel(m.Status), m.Path)
+	if m.Entry != "" {
+		status := statusLabel(m.EntryAction)
+		if status == "" {
+			status = "已登记"
+		}
+		fmt.Fprintf(w, "  [%s] 附加命令入口 · ~/%s\n", status, m.Entry)
+		if m.Hint != "" {
+			fmt.Fprintln(w, "  "+m.Hint)
+		}
+	}
+	if m.Status == "installed" || m.Status == "create" || m.Status == "update" || m.Status == "updated" {
+		if m.Shadowed {
+			fmt.Fprintln(w, "  PATH 中存在其他同名程序，保留原程序，请使用完整路径。")
+		}
+		if m.OnPath && !m.Shadowed {
+			if preview {
+				fmt.Fprintln(w, "  命令目录已在 PATH 中。")
+			} else {
+				fmt.Fprintln(w, "  终端管理命令 · "+m.Command("doctor"))
+			}
+			return
+		}
+		if preview {
+			fmt.Fprintln(w, "  保留现有 PATH。安装后可复制下方命令检查安装。")
+		} else {
+			fmt.Fprintln(w, "  保留现有 PATH。技能可独立使用。可复制下方命令检查安装。")
+		}
+		fmt.Fprintln(w, "  "+m.Command("doctor"))
 	}
 }

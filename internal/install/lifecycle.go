@@ -16,6 +16,7 @@ type Request struct {
 	Guidance    string
 	CodexHook   bool
 	ManagerOnly bool
+	CommandMode string
 }
 
 // Prepare never creates a directory, acquires a lock, launches a client,
@@ -30,6 +31,14 @@ func Prepare(home *os.Root, c skills.Catalog, req Request) Plan {
 func (p *Plan) prepare(req Request) error {
 	b, c := p.batch, p.catalog
 	home := b.root
+	if mode := req.CommandMode; mode != "" {
+		if mode == "bin" || mode != "auto" && !validCommandMode(mode) {
+			return fmt.Errorf("当前系统不支持命令入口 %q", mode)
+		}
+		if req.Command != "install" && req.Command != "update" {
+			return fmt.Errorf("仅安装和升级可以更改命令入口")
+		}
+	}
 	pending, err := readImage(home, pendingPath)
 	if err != nil {
 		return err
@@ -41,7 +50,7 @@ func (p *Plan) prepare(req Request) error {
 		}
 		p.Pending = log.Command
 		if req.Command != "recover" {
-			return fmt.Errorf("上次 %s 未完成，请先运行 dev-workflows recover --dry-run", log.Command)
+			return fmt.Errorf("上次 %s 未完成，请在原解压目录运行 %s", log.Command, BundleCommand("recover --dry-run"))
 		}
 		return p.restore(log, pending, true)
 	}
@@ -77,6 +86,12 @@ func (p *Plan) prepare(req Request) error {
 		return err
 	}
 	was := reg.tools()
+	if s.Version != c.Version && req.Command != "doctor" && req.Command != "update" && req.Command != "uninstall" {
+		return fmt.Errorf("已安装 %s，请在新版解压目录运行 %s。如需回滚旧快照，请使用原版管理器", s.Version, BundleCommand("update --dry-run"))
+	}
+	if req.Command == "optimize" {
+		return p.optimize(reg, s, previous, req)
+	}
 	if req.Command == "rollback" {
 		if previous == nil {
 			return fmt.Errorf("没有可回滚的升级快照")
@@ -101,7 +116,7 @@ func (p *Plan) prepare(req Request) error {
 			}
 		}
 		if len(req.Tools) == 0 && im == nil {
-			return fmt.Errorf("没有已登记的安装，请先运行 install")
+			return fmt.Errorf("没有已登记的安装，请在解压目录运行 %s", BundleCommand("setup"))
 		}
 		selected, err := reg.selectPacks(req)
 		if err != nil {
@@ -145,6 +160,10 @@ func (p *Plan) prepare(req Request) error {
 	// A legacy partial uninstall must not introduce a manager or profile.
 	managed := im != nil || req.Command == "install" || req.Command == "update"
 	p.conflict(p.manager(&s, keep && managed))
+	p.conflict(p.commandEntry(&s, req.CommandMode, keep && managed, im == nil && managed))
+	if req.Command == "update" && s.Version != c.Version && s.Guidance[adapters.Cursor] == "local-plugin" && !slices.Contains(req.Tools, adapters.Cursor) {
+		s.CursorVersion = s.Version
+	}
 	for _, t := range req.Tools {
 		pref := req.Guidance
 		if req.Command == "install" && pref == "" && !slices.Contains(was, t) {
@@ -158,8 +177,14 @@ func (p *Plan) prepare(req Request) error {
 		}
 		p.conflict(p.guidance(&s, t, pref, req.CodexHook))
 	}
+	if req.Command == "doctor" && p.Conflicts == 0 && len(req.Tools) > 0 {
+		p.Optimizations = opportunities(home, c, reg, req.Packs)
+	}
 	if p.Conflicts > 0 || req.Command == "doctor" {
 		return nil
+	}
+	if req.Command == "update" {
+		s.Version = c.Version
 	}
 	s.Packs = reg.index(c)
 	if err := b.directories(c, reg, &s, keep && managed); err != nil {
@@ -184,7 +209,7 @@ func (p *Plan) managePacks(reg inventory) error {
 	for i := range p.Entries {
 		e := &p.Entries[i]
 		if e.State != "ok" && !legacyBinding(*e) {
-			return fmt.Errorf("%s / %s 登记不完整，先用 doctor 检查 %s", e.Tool, e.Pack, e.Repair)
+			return fmt.Errorf("%s / %s 登记不完整，请在解压目录运行 %s 核对 %s", e.Tool, e.Pack, BundleCommand("doctor"), e.Repair)
 		}
 		k := key{e.Tool, e.Pack}
 		if reg[k] != e.Source {
@@ -262,6 +287,9 @@ func (p *Plan) validateCurrent(reg inventory, s state, log undoLog) error {
 	check := Plan{catalog: p.catalog}
 	check.start(p.batch.root, "rollback")
 	if err := check.manager(&s, true); err != nil {
+		return err
+	}
+	if err := check.commandEntry(&s, "", true, false); err != nil {
 		return err
 	}
 	for _, t := range log.GuidanceTools {

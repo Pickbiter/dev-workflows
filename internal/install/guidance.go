@@ -103,6 +103,13 @@ func availableGuidance(home *os.Root, t Tool, method string, owned bool, files [
 	return nil
 }
 
+func (s state) guidanceVersion(t Tool) string {
+	if t == adapters.Cursor && s.CursorVersion != "" {
+		return s.CursorVersion
+	}
+	return s.Version
+}
+
 func (p *Plan) guidance(s *state, t Tool, preference string, hook bool) error {
 	root := p.batch.root
 	g := Guidance{Tool: t, Runtime: "unverified", Status: "off"}
@@ -124,7 +131,11 @@ func (p *Plan) guidance(s *state, t Tool, preference string, hook bool) error {
 		method = "session-start"
 	}
 	g.Method = method
-	files := guidanceFiles(root.Name(), s.Version, method)
+	version := s.guidanceVersion(t)
+	if !owned {
+		version = p.catalog.Version
+	}
+	files := guidanceFiles(root.Name(), version, method)
 	for _, f := range files {
 		g.Paths = append(g.Paths, f.name)
 	}
@@ -143,18 +154,34 @@ func (p *Plan) guidance(s *state, t Tool, preference string, hook bool) error {
 				}
 			}
 			delete(s.Guidance, t)
+			if t == adapters.Cursor {
+				s.CursorVersion = ""
+			}
 			g.Status = "remove"
 			return nil
 		}
-		for _, f := range files {
-			if err := p.batch.guard(f.name, digest(f.data)); err != nil {
-				return err
+		// Only migrate the plugin for an explicitly selected client. A
+		// partial upgrade must leave other clients' entries byte-for-byte intact.
+		if p.batch.command == "update" && version != p.catalog.Version && method == "local-plugin" {
+			migrated := guidanceFiles(root.Name(), p.catalog.Version, method)
+			for i, f := range files {
+				if err := p.change(f.name, f.data, migrated[i].data); err != nil {
+					return err
+				}
+			}
+			s.CursorVersion = ""
+			g.Status = "update"
+		} else {
+			for _, f := range files {
+				if err := p.batch.guard(f.name, digest(f.data)); err != nil {
+					return err
+				}
 			}
 		}
 	}
 	err := availableGuidance(root, t, method, owned, files)
 	if err == nil && !owned && preference == "" {
-		err = fmt.Errorf("此前未能启用，请用 update --tool %s --guidance auto 重新预检", t)
+		err = fmt.Errorf("此前未能启用，可运行 %s 重新预检", p.Manager.Command(fmt.Sprintf("update --tool %s --guidance auto --dry-run", t)))
 	}
 	if err != nil {
 		g.Status = "blocked"
@@ -173,7 +200,9 @@ func (p *Plan) guidance(s *state, t Tool, preference string, hook bool) error {
 		}
 	}
 	if owned {
-		g.Status = "installed"
+		if g.Status != "update" {
+			g.Status = "installed"
+		}
 	} else {
 		if method == "local-plugin" {
 			p.batch.dirs = append(p.batch.dirs, pluginDir)

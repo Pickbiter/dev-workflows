@@ -2,6 +2,12 @@
 
 在目标客户端的新会话中说出你要的结果。已有工单、原型、UI 定稿或 API 契约时，告诉它哪些内容已经确认、允许改哪些文件、需要交付什么。只有起点不清楚时才需要选择工作流。
 
+## 安装后从哪里开始
+
+首次安装在解压目录运行 `./dev-workflows setup`，Windows PowerShell 用 `.\dev-workflows.exe setup`。核对所选客户端的复核结果。全包应为 `12/12`，只选基础包为 `4/4`。如果刚才漏选了客户端，可重新打开向导，输入 `t 2` 只为 Claude Code 补装。已有客户端不会因为这次未选而被卸载。
+
+先重载 Cursor 窗口，再在需要使用的客户端新建本地会话。可以直接提需求，日常调用技能不依赖终端的 `dev-workflows` 命令。协作约定显示跳过时，可在会话中引用 [session-guidance.md](session-guidance.md)，无需替换已有规则。
+
 ## 先做一次容易核对的试用
 
 > 只用下面的信息，100 字内汇报进度和阻塞，不读取项目。登录接口已完成，18 项单测通过，短信服务测试账号还没到。
@@ -29,7 +35,7 @@
 
 ## 12 个技能怎么叫
 
-只装了部分能力包时，可用 `dev-workflows list` 查看内置清单，用 `dev-workflows doctor` 核对实际安装。将上表的 `report-progress` 换成下表的技能标识即可显式调用。
+只装了部分能力包时，在解压目录用 `./dev-workflows list` 查看内置清单，用 `./dev-workflows doctor` 核对实际安装。Windows PowerShell 把 `./dev-workflows` 换成 `.\dev-workflows.exe`。将上表的 `report-progress` 换成下表的技能标识即可显式调用。
 
 | 可以这样说 | 技能标识 | 能力包 |
 |---|---|---|
@@ -75,9 +81,9 @@
 
 ## 用工单 248 练习一次真实开发
 
-[示例工程](https://github.com/Pickbiter/dev-workflows/tree/v0.1.3/examples/request-248)中已经有产品验收条件、设计交接和服务接口契约。练习只需 Python 3.10 或更高版本，不依赖网络服务。需要安装 `engineering` 包。若手头只有二进制 ZIP，请先下载 [v0.1.3 源码](https://github.com/Pickbiter/dev-workflows/archive/refs/tags/v0.1.3.zip)并解压。
+安装包和源码都包含 `examples/request-248` 与 `tests/check-request.py`。示例已有产品验收条件、设计交接和接口契约。练习需 Python 3.10 或更高版本和 `engineering` 能力包，无需另下源码或连接外部业务服务。
 
-**1. 复制工程。** 在源码根目录执行以下命令。保留这个终端，稍后还会用到变量 `practice`。
+**1. 复制工程。** 在解压目录或源码根目录执行以下命令。保留这个终端，稍后还会用到变量 `practice`。
 
 ```sh
 practice=$(mktemp -d)
@@ -92,17 +98,20 @@ echo "$practice/request-248"
 
 > 按 README 中已确认的工单 248 直接开发。在 approval.py 实现 Application.resubmit，补本地单测并运行，保留既有行为。只做服务逻辑，不改 UI，最后给我简短的提测说明。
 
-**3. 检查结果。** 阅读差异和测试输出后，在原来的源码根目录运行独立验收。脚本会加载副本中的 Python 代码，请先确认内容可信。
+**3. 检查结果。** 阅读差异和测试输出后，在原来的解压目录或源码根目录运行独立验收。脚本会加载副本中的 Python 代码，请先确认内容可信。
 
 ```sh
 python3 -B tests/check-request.py "$practice/request-248"
 ```
 
-Windows 在源码根目录运行 `py -3 -B tests\check-request.py "副本目录的完整路径"`。成功时可看到 8 项检查通过，覆盖权限、重放、状态和审批轮次。尚未实现方法时脚本返回 `NOT_RUN`。这些检查只覆盖示例的服务行为。
+Windows 在原目录运行 `py -3 -B tests\check-request.py "副本目录的完整路径"`。成功时可看到 8 项检查通过，覆盖权限、重放、状态和审批轮次。尚未实现方法时脚本返回 `NOT_RUN`。这些检查只覆盖示例的服务行为。
 
 ## 遇到问题时
 
-- **菜单里没有对应技能**。确认装了目标能力包，执行 `doctor --tool codex --pack engineering` 等诊断命令。重开本地会话，Cursor 可先运行 `Developer: Reload Window`。共享目录、工作区同名技能和组织策略都会影响可见性。
+- **文件复核成功，目标客户端没有技能**。检查结果中是否列出了该客户端。在解压目录明确运行 `./dev-workflows doctor --tool codex --pack all`，按实际客户端和能力包替换参数。默认 `doctor` 只优先查看已有登记。若出现自定义目录提示，请确认客户端实际读取的用户目录。
+- **终端找不到管理器**。查看清单、协作约定或整理预览时，可将完整命令末尾的 `doctor` 换成 `list`、`guidance` 或 `optimize --dry-run`。macOS 或 Linux 用 `"$HOME/.local/bin/dev-workflows" doctor`，Windows PowerShell 用 `& "$HOME\.local\bin\dev-workflows.exe" doctor`。仅使用已安装技能时可以继续在客户端操作。
+- **Cursor 发现多份相同技能**。先用 `./dev-workflows optimize --dry-run` 查看可整理的同版本独立副本，核对后再执行 `./dev-workflows optimize`。用户手写技能请保留并单独检查。
+- **菜单里没有对应技能**。确认装了目标能力包，在解压目录执行 `./dev-workflows doctor --tool codex --pack engineering` 等诊断命令。重开本地会话，Cursor 可先运行 `Developer: Reload Window`。共享目录、工作区同名技能和组织策略都会影响可见性。
 - **自然语言选错技能**。在新会话显式选中目标技能，以同一条请求复测。检查实际加载记录，分开记录自动选择和显式调用的结果。
 - **主会话能用，子代理没用**。不同的执行上下文可能有独立的技能目录和指令。需要委派时，请在子任务里写明目标技能、资料与操作范围，并核对它实际读取的内容。此版本不负责创建或调度子代理。
 

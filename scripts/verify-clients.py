@@ -124,7 +124,7 @@ def main():
         expected = {s["name"] for s in catalog["skills"]}
         print(f"dev-workflows {catalog['version']} · {len(expected)} skills")
         tools = ["--tool", "codex", "--tool", "claude-code", "--tool", "cursor", "--pack", "all"]
-        preview = run("install", *tools, "--dry-run")
+        preview = run("setup", *tools, "--dry-run")
         check(not any((base / "home/.codex").iterdir()) and len(list((base / "home").iterdir())) == 1,
               "预览修改了用户目录")
         alias = base / "home/.agents/skills/team/weekly/SKILL.md"
@@ -155,7 +155,11 @@ def main():
             verify_collision(linked)
             link.unlink()
         print("PASS · 安装前同名阻断，原文件保留")
-        installed = run("install", *tools)
+        installed = run("setup", *tools, "--yes")
+        verified = installed.get("verification", [])
+        check({v["tool"] for v in verified} == {"codex", "cursor", "claude-code"} and
+              all(v["expectedSkills"] == v["verifiedSkills"] == 12 and v["runtime"] == "unverified"
+                  for v in verified), "逐端复核范围异常")
         check(installed["applied"] and installed["plan"]["newFiles"] == preview["plan"]["newFiles"], "安装与预览不符")
         check(run("install", *tools)["plan"]["newFiles"] == 0, "重复安装有变更")
         diagnostics = run("doctor", *tools)

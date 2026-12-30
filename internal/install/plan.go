@@ -34,7 +34,8 @@ type Entry struct {
 }
 
 type Plan struct {
-	Entries []Entry `json:"entries"`
+	Optimizations []Opportunity `json:"optimizations,omitempty"`
+	Entries       []Entry       `json:"entries"`
 	// Count is the number of new files, including receipts.
 	Count      int        `json:"newFiles"`
 	Conflicts  int        `json:"conflicts"`
@@ -113,10 +114,11 @@ func payload(c skills.Catalog, t, src Tool, pack string) (files []file, record f
 }
 
 type planner struct {
-	home    *os.Root
-	catalog skills.Catalog
-	aliases aliasIndex
-	history bool
+	releasing map[string]bool
+	home      *os.Root
+	catalog   skills.Catalog
+	aliases   aliasIndex
+	history   bool
 	// A source may be shared before it exists on disk, but only if its own
 	// preflight succeeded in this same transaction.
 	ready map[Tool]map[string]bool
@@ -268,6 +270,12 @@ func (b *planner) collisions(e *Entry) error {
 				return err
 			}
 			if fi != nil {
+				if b.releasing[p] {
+					if err := checkStandalone(b.home, p, true); err != nil {
+						return err
+					}
+					continue
+				}
 				return fmt.Errorf("发现同名入口 %s，请先检查来源", p)
 			}
 		}

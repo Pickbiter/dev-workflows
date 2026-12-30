@@ -2,6 +2,7 @@ package install
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -23,12 +24,28 @@ const (
 	previousPath = baseDir + "/previous.json"
 )
 
+// The first hash per platform is the original 0.1.3 ZIP executable.
+// The two others are clean Go 1.25.4 -trimpath -buildvcs=false builds
+// with CGO_ENABLED=0 and 1. Never restore a binary on local metadata alone.
+//
+//go:embed managers013.json
+var managerPins013 []byte
+
+func previousManager(hash string) bool {
+	var pins map[string][]string
+	return json.Unmarshal(managerPins013, &pins) == nil && slices.Contains(pins[runtime.GOOS+"-"+runtime.GOARCH], hash)
+}
+
 type Manager struct {
-	Path     string `json:"path"`
-	Status   string `json:"status"`
-	Version  string `json:"version,omitempty"`
-	OnPath   bool   `json:"onPath"`
-	Shadowed bool   `json:"shadowed,omitempty"`
+	Path        string `json:"path"`
+	Status      string `json:"status"`
+	Version     string `json:"version,omitempty"`
+	OnPath      bool   `json:"onPath"`
+	Shadowed    bool   `json:"shadowed,omitempty"`
+	Entry       string `json:"entry,omitempty"`
+	Mode        string `json:"commandMode,omitempty"`
+	Hint        string `json:"hint,omitempty"`
+	EntryAction string `json:"entryAction,omitempty"`
 }
 
 // The index records only what we own. In particular it never stores the
@@ -39,6 +56,9 @@ type state struct {
 	Guidance map[Tool]string   `json:"guidance"`
 	Packs    map[Tool][]string `json:"packs"`
 	Dirs     []string          `json:"createdDirectories,omitempty"`
+	// Keep omitempty at the end to round-trip the signed-off 0.1.3 format.
+	CommandMode   string `json:"commandMode,omitempty"`
+	CursorVersion string `json:"cursorVersion,omitempty"`
 }
 
 type envelope struct {
@@ -62,6 +82,10 @@ func decode(raw []byte, v any) error {
 	return nil
 }
 
+func validStateVersion(c skills.Catalog, version string) bool {
+	return version == c.Version || (c.Version == "0.1.4" && version == "0.1.3")
+}
+
 func readState(c skills.Catalog, raw []byte) (state, error) {
 	s := state{Version: c.Version, Guidance: map[Tool]string{}, Packs: map[Tool][]string{}}
 	if raw == nil {
@@ -70,8 +94,14 @@ func readState(c skills.Catalog, raw []byte) (state, error) {
 	if err := decode(raw, &s); err != nil {
 		return s, err
 	}
-	if d, err := hex.DecodeString(s.Manager); s.Version != c.Version || s.Guidance == nil || s.Packs == nil || err != nil || len(d) != 32 {
+	if d, err := hex.DecodeString(s.Manager); !validStateVersion(c, s.Version) || s.Guidance == nil || s.Packs == nil || err != nil || len(d) != 32 {
 		return s, fmt.Errorf("管理器登记版本或校验值不受支持")
+	}
+	if s.CommandMode != "" && (s.Version == "0.1.3" || !validCommandMode(s.CommandMode)) {
+		return s, fmt.Errorf("未知的管理命令入口")
+	}
+	if s.CursorVersion != "" && (s.Guidance[adapters.Cursor] != "local-plugin" || s.CursorVersion != "0.1.3" || s.Version != "0.1.4") {
+		return s, fmt.Errorf("未知的 Cursor 插件版本")
 	}
 	for t, mode := range s.Guidance {
 		if !validMethod(t, mode) || len(s.Packs[t]) == 0 {
@@ -111,11 +141,7 @@ func HasState(root *os.Root) bool {
 func managerInfo(home *os.Root) *Manager {
 	name := filepath.Join(home.Name(), managerPath())
 	m := &Manager{Path: managerPath(), Status: "absent"}
-	for _, v := range filepath.SplitList(os.Getenv("PATH")) {
-		if filepath.IsAbs(v) && filepath.Clean(v) == filepath.Dir(name) {
-			m.OnPath = true
-		}
-	}
+	m.OnPath = onPath(filepath.Dir(name))
 	if found, err := exec.LookPath("dev-workflows"); err == nil && filepath.Clean(found) != name {
 		a, ae := os.Stat(found)
 		b, be := os.Stat(name)
@@ -163,6 +189,13 @@ func (p *Plan) manager(s *state, want bool) error {
 		if !want || cmd == "doctor" {
 			return nil
 		}
+		if m.OnPath && m.Shadowed {
+			found, err := exec.LookPath("dev-workflows")
+			first := pathPosition(filepath.Dir(found))
+			if err != nil || first < 0 || first > pathPosition(filepath.Join(root.Name(), ".local", "bin")) {
+				return fmt.Errorf("新管理器会抢先解析现有命令 %s，已停止。请先核对 PATH 或已有安装", found)
+			}
+		}
 		data, err := executable()
 		if err != nil {
 			return err
@@ -180,6 +213,19 @@ func (p *Plan) manager(s *state, want bool) error {
 	}
 	if hashOf(prev) != s.Manager || !sameMode(prev.Mode, 0700) {
 		return fmt.Errorf("%s 缺失、被改动或不可执行，保留原状", m.Path)
+	}
+	if s.Version != p.catalog.Version && (cmd == "update" || cmd == "uninstall" && !want) && !previousManager(s.Manager) {
+		return fmt.Errorf("无法核对旧管理器的构建来源，保留原文件。请使用原版管理器核对或卸载后重新安装")
+	}
+	if s.Version != p.catalog.Version && cmd == "update" {
+		data, err := executable()
+		if err != nil {
+			return err
+		}
+		m.Status = "update"
+		m.Version = p.catalog.Version
+		s.Manager = digest(data)
+		return p.stage(m.Path, prev, &image{data, 0700})
 	}
 	if !want && cmd == "uninstall" {
 		if runtime.GOOS == "windows" {

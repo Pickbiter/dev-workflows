@@ -78,7 +78,7 @@ func (p Plan) commit(home *os.Root) error {
 		return err
 	}
 	if !sameImage(pending, b.pending) {
-		return fmt.Errorf("存在未完成或已变化的操作，先运行 doctor 核对 %s", pendingPath)
+		return fmt.Errorf("存在未完成或已变化的操作，请在解压目录运行 %s 核对 %s", BundleCommand("doctor"), pendingPath)
 	}
 	for _, s := range b.steps {
 		actual, err := readImage(home, s.Path)
@@ -114,7 +114,7 @@ func (p Plan) commit(home *os.Root) error {
 			restore = replace(home, pendingPath, pending, nil)
 		}
 		if restore != nil {
-			return errors.Join(cause, fmt.Errorf("需要核对并执行 recover（%w）", restore))
+			return errors.Join(cause, fmt.Errorf("请在原解压目录先运行 %s 核对恢复范围（%w）", BundleCommand("recover --dry-run"), restore))
 		}
 		return errors.Join(cause, tx.undo())
 	}

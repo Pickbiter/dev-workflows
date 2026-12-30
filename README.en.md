@@ -2,14 +2,14 @@
 
 Bring 12 development skills to Codex, Claude Code and Cursor. Install once for your user account, then use the skills across repositories. Start with an idea, design an interaction, review a patch, or go straight from an approved ticket and UI design to implementation and local tests.
 
-[中文](README.md) · [Download v0.1.3](https://github.com/MichaelYao129/dev-workflows/releases/tag/v0.1.3) · [MIT](LICENSE)
+[中文](README.md) · [Download v0.1.3](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.3) · [MIT](LICENSE)
 
 The CLI output, skill instructions, menus and detailed guides are primarily in Chinese. You can request an English response in your prompt.
 
 ## Install
 
-1. Download a ZIP from the [release assets](https://github.com/MichaelYao129/dev-workflows/releases/tag/v0.1.3) for `darwin` (macOS), `windows` or `linux`. Choose `arm64` for Apple silicon or another ARM64 system, and `amd64` for x86-64. The release includes a standalone executable. The source archives require a build.
-2. Compare the ZIP's SHA-256 with the matching entry in [SHA256SUMS](https://github.com/MichaelYao129/dev-workflows/releases/download/v0.1.3/SHA256SUMS). Use `shasum -a 256 FILE.zip` on macOS, `sha256sum FILE.zip` on Linux or `Get-FileHash FILE.zip -Algorithm SHA256` in PowerShell. This release has no development certificate signature or notarization.
+1. Download a ZIP from the [release assets](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.3) for `darwin` (macOS), `windows` or `linux`. Choose `arm64` for Apple silicon or another ARM64 system, and `amd64` for x86-64. The release includes a standalone executable. The source archives require a build.
+2. Compare the ZIP's SHA-256 with the matching entry in [SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.3/SHA256SUMS). Use `shasum -a 256 FILE.zip` on macOS, `sha256sum FILE.zip` on Linux or `Get-FileHash FILE.zip -Algorithm SHA256` in PowerShell. This release has no development certificate signature or notarization.
 3. Extract the ZIP and open a terminal in that directory. Keep this copy for upgrades and removal.
 
 For a **new installation**, preview all 12 skills for the clients detected on your machine.
@@ -66,13 +66,13 @@ For upgrades from 0.1.0 through 0.1.2, use the **newly extracted executable**. E
 Use Git and Go 1.25 or later.
 
 ```sh
-git clone https://github.com/MichaelYao129/dev-workflows.git
+git clone https://github.com/Pickbiter/dev-workflows.git
 cd dev-workflows
 go mod download
 go build -trimpath -buildvcs=false -o bin/ ./cmd/dev-workflows
 ./bin/dev-workflows list
 ```
 
-[Installation and upgrades](docs/quickstart.md) · [Usage](docs/usage.md) · [CLI reference](docs/cli.md) · [Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/MichaelYao129/dev-workflows/issues)
+[Installation and upgrades](docs/quickstart.md) · [Usage](docs/usage.md) · [CLI reference](docs/cli.md) · [Contributing](CONTRIBUTING.md) · [Report an issue](https://github.com/Pickbiter/dev-workflows/issues)
 
 Released under the [MIT License](LICENSE). Third-party licenses and notices are included in the distribution archives.

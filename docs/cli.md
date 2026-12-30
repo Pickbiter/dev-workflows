@@ -1,6 +1,6 @@
 # 命令与安装规则
 
-在解压目录运行 `./dev-workflows <命令>`（PowerShell 用 `.\dev-workflows.exe <命令>`）。安装并配置好 `PATH` 后，可直接运行 `dev-workflows <命令>`。操作示例见随包的安装指南或[在线版](https://github.com/MichaelYao129/dev-workflows/blob/v0.1.3/docs/quickstart.md)。
+在解压目录运行 `./dev-workflows <命令>`（PowerShell 用 `.\dev-workflows.exe <命令>`）。安装并配置好 `PATH` 后，可直接运行 `dev-workflows <命令>`。操作示例见随包的安装指南或[在线版](https://github.com/Pickbiter/dev-workflows/blob/main/docs/quickstart.md)。
 
 | 命令 | 行为 |
 |---|---|
@@ -26,7 +26,7 @@
 ## 来源与冲突检查
 
 - Codex 在 `~/.agents/skills` 使用原文和生成的 `agents/openai.yaml`。Claude Code 使用 `~/.claude/skills`。Cursor 独立使用 `~/.cursor/skills`，同版同包可复用前两者，优先 Codex。不会为同一客户端重复生成命令文件。实际可见范围受兼容目录影响，工具参数选择的是写入目标，无法隔离其他客户端对共享目录的读取。
-- 每个工具和包单独登记在 `~/.dev-workflows/installs/<tool>/<pack>.json`。目标路径由内置清单重建，旧版本依据[历史发布摘要](https://github.com/MichaelYao129/dev-workflows/blob/v0.1.3/internal/install/history.json)核对。只替换或删除有登记且内容未变的文件，不接管同名目录，不沿符号链接写入。写入中断后用 `doctor` 和 `recover --dry-run` 检查。没有覆盖开关。
+- 每个工具和包单独登记在 `~/.dev-workflows/installs/<tool>/<pack>.json`。目标路径由内置清单重建，旧版本依据[历史发布摘要](https://github.com/Pickbiter/dev-workflows/blob/v0.1.3/internal/install/history.json)核对。只替换或删除有登记且内容未变的文件，不接管同名目录，不沿符号链接写入。写入中断后用 `doctor` 和 `recover --dry-run` 检查。没有覆盖开关。
 - 同名检查覆盖所选工具的标准和兼容用户目录。按 `SKILL.md` 顶层 YAML 的 `name` 识别嵌套和别名入口，名称缺省时取技能目录名。描述含未加引号的冒号、结束标记含缩进时，也会尝试按客户端可见的名称检查。只解析开头的元数据，超过 256 KiB 或不可读时阻断核查。创建文件后再次检查入口和内容。
 - 只读检查技能目录中的可见目录链接，目标须在当前用户主目录内。即使目标目录以 `.` 开头，也会按可见入口核对。跳过普通隐藏子目录、文件链接、循环或失效的链接，以及指向主目录外的链接。通过这些路径加载的额外入口需要手工核对。
 - Cursor 共享包额外记录 `~/.dev-workflows/shared/cursor/<pack>.json`。默认 `doctor` 检查每个共享包的两份记录，缺任一份都会返回非零退出码。另一份与来源文件核验无误后，可以显式重新安装该包来补齐登记。只在其他工具安装的包不会被默认当作 Cursor 已选装。

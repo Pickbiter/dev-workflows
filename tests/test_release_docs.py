@@ -11,7 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = runpy.run_path(str(ROOT / "scripts/build-release.py"))
 CATALOG = json.loads((ROOT / "skills/catalog.json").read_bytes())
-REPO = "https://github.com/MichaelYao129/dev-workflows"
+REPO = "https://github.com/Pickbiter/dev-workflows"
 
 
 def links(text):
@@ -19,6 +19,17 @@ def links(text):
 
 
 class ReleaseDocs(unittest.TestCase):
+    def test_project_urls_use_canonical_repository(self):
+        # Include plain-text clone commands as well as Markdown links.
+        pattern = re.compile(r"https://github\.com/[^/\s]+/dev-workflows(?![\w-])", re.I)
+        for doc in [*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md")]:
+            with self.subTest(file=doc.name):
+                content = doc.read_text("utf-8")
+                for url in pattern.findall(content):
+                    self.assertEqual(url, REPO)
+                if doc.name in ("README.md", "README.en.md"):
+                    self.assertIn(f"git clone {REPO}.git", content)
+
     def test_downloads_cover_every_build_target(self):
         version = CATALOG["version"]
         base = f"{REPO}/releases/download/v{version}/"

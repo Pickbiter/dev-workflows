@@ -6,7 +6,7 @@
 
 ## 下载和校验
 
-在 [v0.1.3 的 Assets](https://github.com/MichaelYao129/dev-workflows/releases/tag/v0.1.3) 下载对应的 `dev-workflows-0.1.3-系统-架构.zip` 和 [SHA256SUMS](https://github.com/MichaelYao129/dev-workflows/releases/download/v0.1.3/SHA256SUMS)。页面上的 `Source code` 是源码，需要自行编译。
+在 [v0.1.3 的 Assets](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.3) 下载对应的 `dev-workflows-0.1.3-系统-架构.zip` 和 [SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.3/SHA256SUMS)。页面上的 `Source code` 是源码，需要自行编译。
 
 | 系统 | 查看架构 | 文件名末尾 |
 |---|---|---|

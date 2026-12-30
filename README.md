@@ -2,7 +2,7 @@
 
 **把需求讨论、交互设计、开发、审查和测试带到 Codex、Claude Code 与 Cursor。** 一次用户级安装，跨项目使用。你可以只调用其中一项，也可以从团队已确认的 PRD、设计稿或接口契约直接开始开发。
 
-[下载 v0.1.3](https://github.com/MichaelYao129/dev-workflows/releases/tag/v0.1.3) · [安装与升级](docs/quickstart.md) · [使用示例](docs/usage.md) · [English](README.en.md) · [MIT](LICENSE)
+[下载 v0.1.3](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.3) · [安装与升级](docs/quickstart.md) · [使用示例](docs/usage.md) · [English](README.en.md) · [MIT](LICENSE)
 
 ## 从你手上的材料开始
 
@@ -17,13 +17,13 @@
 
 ## 快速安装
 
-**1. 下载并解压。** 选择系统和处理器对应的 ZIP，用 [SHA256SUMS](https://github.com/MichaelYao129/dev-workflows/releases/download/v0.1.3/SHA256SUMS) 核对文件。预编译包无需 Go 或 Python。
+**1. 下载并解压。** 选择系统和处理器对应的 ZIP，用 [SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.3/SHA256SUMS) 核对文件。预编译包无需 Go 或 Python。
 
 | 系统 | ARM64 | AMD64 / x86-64 |
 |---|---|---|
-| macOS | [Apple 芯片](https://github.com/MichaelYao129/dev-workflows/releases/download/v0.1.3/dev-workflows-0.1.3-darwin-arm64.zip) | [Intel](https://github.com/MichaelYao129/dev-workflows/releases/download/v0.1.3/dev-workflows-0.1.3-darwin-amd64.zip) |
-| Windows | [Arm](https://github.com/MichaelYao129/dev-workflows/releases/download/v0.1.3/dev-workflows-0.1.3-windows-arm64.zip) | [Intel / AMD](https://github.com/MichaelYao129/dev-workflows/releases/download/v0.1.3/dev-workflows-0.1.3-windows-amd64.zip) |
-| Linux | [ARM64](https://github.com/MichaelYao129/dev-workflows/releases/download/v0.1.3/dev-workflows-0.1.3-linux-arm64.zip) | [x86-64](https://github.com/MichaelYao129/dev-workflows/releases/download/v0.1.3/dev-workflows-0.1.3-linux-amd64.zip) |
+| macOS | [Apple 芯片](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.3/dev-workflows-0.1.3-darwin-arm64.zip) | [Intel](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.3/dev-workflows-0.1.3-darwin-amd64.zip) |
+| Windows | [Arm](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.3/dev-workflows-0.1.3-windows-arm64.zip) | [Intel / AMD](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.3/dev-workflows-0.1.3-windows-amd64.zip) |
+| Linux | [ARM64](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.3/dev-workflows-0.1.3-linux-arm64.zip) | [x86-64](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.3/dev-workflows-0.1.3-linux-amd64.zip) |
 
 **2. 在解压目录预览。** 以下命令为检测到的客户端准备全部 12 个技能。只装一个工具时，将 `--tool all` 换成 `--tool codex`、`--tool claude-code` 或 `--tool cursor`。
 
@@ -82,7 +82,7 @@ Windows PowerShell 使用 `.\dev-workflows.exe`。管理器安装到 `~/.local/b
 需要 Git 和 Go 1.25 或更高版本。首次构建需下载 `go.mod` 中锁定的依赖。
 
 ```sh
-git clone https://github.com/MichaelYao129/dev-workflows.git
+git clone https://github.com/Pickbiter/dev-workflows.git
 cd dev-workflows
 go mod download
 go build -trimpath -buildvcs=false -o bin/ ./cmd/dev-workflows
@@ -92,6 +92,6 @@ go build -trimpath -buildvcs=false -o bin/ ./cmd/dev-workflows
 
 核对预览后去掉 `--dry-run` 即可安装。Windows 使用 `.\bin\dev-workflows.exe`。
 
-[命令参考](docs/cli.md) · [贡献指南](CONTRIBUTING.md) · [测试与验收记录](docs/acceptance.md) · [变更记录](CHANGELOG.md) · [反馈问题](https://github.com/MichaelYao129/dev-workflows/issues)
+[命令参考](docs/cli.md) · [贡献指南](CONTRIBUTING.md) · [测试与验收记录](docs/acceptance.md) · [变更记录](CHANGELOG.md) · [反馈问题](https://github.com/Pickbiter/dev-workflows/issues)
 
 项目采用 [MIT 许可证](LICENSE)。第三方组件保留各自的许可与版权声明。

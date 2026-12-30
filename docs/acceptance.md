@@ -4,7 +4,7 @@
 
 ## 公开版本复验
 
-公开版 ZIP 更新了随包文档和许可文件。下载后请使用 [GitHub Release 的 SHA256SUMS](https://github.com/MichaelYao129/dev-workflows/releases/download/v0.1.3/SHA256SUMS) 校验。下文中的历史校验值只对应当时的试点文件。
+公开版 ZIP 更新了随包文档和许可文件。下载后请使用 [GitHub Release 的 SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.3/SHA256SUMS) 校验。下文中的历史校验值只对应当时的试点文件。
 
 - 从干净的源码副本构建。核对六个 ZIP 的平台、架构、校验值、可执行权限、指南与许可证，每个平台的可执行文件均与对应的 0.1.3 试点版本逐字节相同。
 - Go 测试、竞态检测和 `go vet` 通过。28 项 Python 回归通过，其中新增 4 项检查下载入口、技能示例、指南链接与 Go 许可文件。工单 248 初始副本的 2 项单测通过，未实现时验收脚本报告 `NOT_RUN`，使用测试中的参考实现后 8 项验收通过。

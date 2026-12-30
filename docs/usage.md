@@ -75,7 +75,7 @@
 
 ## 用工单 248 练习一次真实开发
 
-[示例工程](https://github.com/MichaelYao129/dev-workflows/tree/v0.1.3/examples/request-248)中已经有产品验收条件、设计交接和服务接口契约。练习只需 Python 3.10 或更高版本，不依赖网络服务。需要安装 `engineering` 包。若手头只有二进制 ZIP，请先下载 [v0.1.3 源码](https://github.com/MichaelYao129/dev-workflows/archive/refs/tags/v0.1.3.zip)并解压。
+[示例工程](https://github.com/Pickbiter/dev-workflows/tree/v0.1.3/examples/request-248)中已经有产品验收条件、设计交接和服务接口契约。练习只需 Python 3.10 或更高版本，不依赖网络服务。需要安装 `engineering` 包。若手头只有二进制 ZIP，请先下载 [v0.1.3 源码](https://github.com/Pickbiter/dev-workflows/archive/refs/tags/v0.1.3.zip)并解压。
 
 **1. 复制工程。** 在源码根目录执行以下命令。保留这个终端，稍后还会用到变量 `practice`。
 

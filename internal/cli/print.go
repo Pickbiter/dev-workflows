@@ -91,6 +91,10 @@ func (r result) print(w io.Writer) {
 			fmt.Fprintf(w, "  已登记旧版本。请在新包解压目录运行 %s。\n", install.BundleCommand("update --dry-run"))
 		}
 	}
+	printPathAction(w, r.Plan.UserPath, r.DryRun || !r.Applied)
+	if r.Access != nil {
+		r.Access.print(w)
+	}
 	if len(r.Plan.Optimizations) > 0 && r.Command != "optimize" {
 		fmt.Fprintf(w, "可检查 %d 个 Cursor 独立能力包的共享条件。不会自动合并。预览命令如下\n  %s\n", len(r.Plan.Optimizations), r.Plan.Manager.Command("optimize --dry-run"))
 	}
@@ -179,6 +183,12 @@ func clientHint(c adapters.Client) string {
 }
 func printManager(w io.Writer, m install.Manager, preview bool) {
 	fmt.Fprintf(w, "[%s] 管理器 · ~/%s\n", statusLabel(m.Status), m.Path)
+	if m.Mode == "off" {
+		fmt.Fprintln(w, "  附加命令入口已停用。")
+	}
+	if m.Mode == "user-path" {
+		fmt.Fprintln(w, "  Windows 用户 PATH · 新进程需重新获取环境。")
+	}
 	if m.Entry != "" {
 		status := statusLabel(m.EntryAction)
 		if status == "" {
@@ -202,13 +212,13 @@ func printManager(w io.Writer, m install.Manager, preview bool) {
 			return
 		}
 		if preview {
-			fmt.Fprintln(w, "  保留现有 PATH。安装后可复制下方命令检查安装。")
+			fmt.Fprintln(w, "  安装后可复制下方命令检查安装。")
 		} else {
-			fmt.Fprintln(w, "  保留现有 PATH。技能可独立使用。可复制下方命令检查安装。")
+			fmt.Fprintln(w, "  技能可独立使用。可复制下方命令检查安装。")
 		}
 		fmt.Fprintln(w, "  "+m.Command("doctor"))
 		if !preview && !m.Shadowed && m.Activation != "" {
-			fmt.Fprintln(w, "  如当前或新终端找不到短命令，单独执行以下命令，仅对该终端生效")
+			fmt.Fprintln(w, "  如当前或新终端找不到短命令，单独执行下方命令，临时追加专用目录到该终端及子进程的 PATH")
 			fmt.Fprintln(w, "  "+m.SourceCommand())
 		}
 	}

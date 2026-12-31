@@ -1,4 +1,4 @@
-# Dot-source in PowerShell. Do not modify PATH, user variables or profiles.
+# Dot-source in PowerShell. Temporary activation only affects this process and its children.
 if ($MyInvocation.InvocationName -ne '.') {
     Write-Error 'Use . .\setup.ps1 to run in the current terminal.'
     return

@@ -11,9 +11,25 @@ import (
 	"strings"
 
 	"dev-workflows/internal/cli"
+	"dev-workflows/internal/install"
 )
 
 func main() {
+	if target, err := install.NativeTarget(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	} else if target != "" {
+		command := exec.Command(target, os.Args[1:]...)
+		command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
+		if err := command.Run(); err != nil {
+			if exit, ok := err.(*exec.ExitError); ok {
+				os.Exit(exit.ExitCode())
+			}
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	info, err := os.Stdin.Stat()
 	null, _ := os.Stat(os.DevNull)
 	interactive := err == nil && info.Mode()&os.ModeCharDevice != 0 && (null == nil || !os.SameFile(info, null))

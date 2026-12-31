@@ -83,10 +83,10 @@ func readImage(home *os.Root, name string) (*image, error) {
 		return nil, err
 	}
 	limit := int64(1 << 20)
-	switch name {
-	case managerPath():
+	switch {
+	case name == managerPath() || isNativeEntry(name):
 		limit = 64 << 20
-	case previousPath, pendingPath:
+	case name == previousPath || name == pendingPath:
 		limit = 128 << 20
 	default:
 		// Only generated scratch names are used here, never a directory scan.

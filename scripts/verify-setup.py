@@ -9,6 +9,7 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
 import tempfile
 from zipfile import ZipFile
 
@@ -26,6 +27,19 @@ def verify_unix_sessions(home, package, project, invoke, run, env, before):
     original_path = env["PATH"]
     env["DW_BUNDLE"] = str(package)
     env["DW_PROJECT"] = str(project)
+    env["DW_PYTHON"] = sys.executable
+    env["DW_PROBE"] = str(project.parent / "child.py")
+    Path(env["DW_PROBE"]).write_text("""
+import json, os, subprocess
+report = json.loads(subprocess.check_output(["dev-workflows", "doctor", "--check-command", "--json"],
+                                           cwd=os.environ["DW_PROJECT"], timeout=20))
+assert report["commandAccess"]["lookup"] == "available"
+assert report["commandAccess"]["childProcess"] == "passed"
+assert report["commandAccess"]["ide"] == "unverified"
+assert report["commandAccess"]["newTerminal"] == "unverified"
+assert report["home"] == os.environ["HOME"]
+print("python child ok")
+""", encoding="utf-8")
     env["TERM"] = "dumb"
     env["HISTFILE"] = os.devnull
     for name in ("zsh", "bash"):
@@ -53,11 +67,17 @@ type dev-workflows
 dev-workflows version
 dev-workflows list
 dev-workflows doctor
-test "$PATH" = "$original"
+test "$PATH" = "$original:$HOME/.dev-workflows/bin"
+env dev-workflows version
+"$DW_PYTHON" -I -B "$DW_PROBE"
+/bin/sh -c 'dev-workflows list >/dev/null && dev-workflows doctor --check-command'
 source "$DW_SOURCE" --tool codex --yes
+test "$PATH" = "$original:$HOME/.dev-workflows/bin"
 dev-workflows doctor
 ''', "y\n")
-        require("12/12" in text and f"dev-workflows {VERSION}" in text, f"{name} current shell")
+        require("12/12" in text and f"dev-workflows {VERSION}" in text and "独立子进程 · 通过" in text and "python child ok" in text,
+                f"{name} current shell and inherited script")
+        require("无需重复加载" in text and "已保留现有" not in text, f"{name} misclassified its own shell function")
         require("任意目录运行 dev-workflows doctor" in text, f"{name} list advice after cd")
         shell('! command -v dev-workflows')
         text = shell('source "$HOME/.dev-workflows/shell/activate.sh" && dev-workflows doctor')
@@ -67,9 +87,15 @@ dev-workflows doctor
                                 'test "$(dev-workflows)" = original'),
                                ("alias dev-workflows='printf personal'",
                                 'alias dev-workflows | grep personal')]:
-            shell(f"{startup}\n{entry} --tool codex --yes\n{check}")
+            shell(f'original="$PATH"\n{startup}\n{entry} --tool codex --yes\ntest "$original" = "$PATH" && {check}')
             require(snapshot(home) == installed, f"{name} re-install changed files")
-        shell('source "$HOME/.dev-workflows/shell/activate.sh" && dev-workflows uninstall --yes && ! command -v dev-workflows')
+        shell("""source "$HOME/.dev-workflows/shell/activate.sh"
+function dev-workflows { printf custom; }
+source "$HOME/.dev-workflows/shell/activate.sh"
+test "$(dev-workflows)" = custom""")
+        shell("""original="$PATH"
+source "$HOME/.dev-workflows/shell/activate.sh" && dev-workflows uninstall --yes &&
+! command -v dev-workflows && test "$original" = "$PATH" """)
         require(snapshot(home) == before, f"{name} changed existing shell profiles")
         shell(f"{entry} --tool codex --command-mode off --yes && ! command -v dev-workflows")
         run("uninstall")
@@ -91,6 +117,13 @@ test "$?" = 127 && ! command -v dev-workflows""")
             if directory == "bin":
                 require("~/bin/dev-workflows 转发" in text, f"{name} missing launcher confirmation")
             require("12/12" in shell("cd / && dev-workflows doctor"), f"{name} fresh PATH")
+            require("python child ok" in invoke([sys.executable, "-I", "-B", env["DW_PROBE"]]),
+                    f"{name} external Python interpreter")
+            login = ["-dil"] if name == "zsh" else ["--noprofile", "--norc", "-il"]
+            result = invoke([program, *login, "-c", "cd / && env dev-workflows doctor --check-command"])
+            require("独立子进程 · 通过" in result, f"{name} login with existing PATH")
+            text = shell('source "$HOME/.dev-workflows/shell/activate.sh" && dev-workflows version')
+            require("当前终端可用" in text and "已保留现有" not in text, f"{name} false PATH conflict")
             run("uninstall")
             require(snapshot(home) == original, f"{name} left PATH files")
             target.rmdir()
@@ -168,8 +201,22 @@ if (Get-Command dev-workflows -ErrorAction SilentlyContinue) { throw "preview lo
 . .\setup.ps1 --tool codex --yes
 if ($LASTEXITCODE) { throw "setup failed" }
 Set-Location -LiteralPath $env:DW_PROJECT
-$report = dev-workflows doctor --json | ConvertFrom-Json
-if ($report.verification[0].verifiedSkills -ne 12 -or $initial -ne $env:PATH) { throw "postflight" }
+$report = dev-workflows doctor --check-command --json | ConvertFrom-Json
+if ($report.verification[0].verifiedSkills -ne 12 -or $report.commandAccess.childProcess -ne "passed" -or
+    $env:PATH -cne "$initial;$HOME\.dev-workflows\bin") { throw "postflight" }
+. "$env:DW_BUNDLE\setup.ps1" --tool codex --yes
+if ($env:PATH -cne "$initial;$HOME\.dev-workflows\bin") { throw "duplicate PATH" }
+$native = Get-Command dev-workflows.exe -CommandType Application
+if ($native.Path -ne "$HOME\.dev-workflows\bin\dev-workflows.exe") { throw "incorrect command" }
+if ((& $native.Path doctor --check-command --json | ConvertFrom-Json).commandAccess.childProcess -ne 'passed') {
+    throw "native command failed"
+}
+& "$env:DW_BUNDLE\dev-workflows.exe" uninstall --yes
+dev-workflows version
+if ($LASTEXITCODE -ne 127 -or $env:PATH -cne $initial -or (Get-Command dev-workflows -ErrorAction SilentlyContinue)) {
+    throw "stale session"
+}
+. "$env:DW_BUNDLE\setup.ps1" --tool codex --yes
 function global:dev-workflows { 'original' }
 . "$HOME\.dev-workflows\shell\activate.ps1"
 if ((dev-workflows) -ne 'original') { throw "replaced function" }
@@ -193,10 +240,14 @@ def check_setup(dist, system, arch):
         home, package, project = base / "测试 user's home", base / "解压 folder", base / "empty"
         for folder in (home, package, project):
             folder.mkdir()
+        original_readme = package / "README.md"
+        original_readme.write_text("personal", encoding="ascii")
         with ZipFile(path) as archive:
             archive.extractall(package)
             for entry in archive.infolist():
                 (package / entry.filename).chmod(entry.external_attr >> 16 & 0o777)
+        require(original_readme.read_text("ascii") == "personal", "existing README overwritten")
+        package = package / path.stem
         binary = package / ("dev-workflows.exe" if system == "windows" else "dev-workflows")
         launcher = [package / LAUNCHER] if system == "darwin" else [binary, "setup"]
         env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "PATHEXT", "COMSPEC") if k in os.environ}
@@ -243,7 +294,17 @@ def check_setup(dist, system, arch):
         require(check_suggestion(text, "guidance") == invoke([binary, "guidance"]),
                 "guidance hint did not print the installed instructions")
         check_suggestion(text, "doctor")
+        # A working absolute path does not imply command lookup in a
+        # separate process. Both reports must leave the installation intact.
+        installed = snapshot(home)
+        plain = run("doctor", command=manager)
+        strict = json.loads(invoke([manager, "doctor", "--check-command", "--json"], code=1))
+        require(plain["status"] == strict["status"] == "installed" and
+                strict["commandAccess"]["lookup"] == "missing" and
+                strict["commandAccess"]["childProcess"] == "not-run",
+                "absolute-path check misreported a missing PATH entry")
         after = snapshot(home)
+        require(after == installed, "command check modified installed files")
         for name, state in before.items():
             require(after.get(name) == state, f"existing configuration changed {name}")
         for client in ("codex", "claude-code", "cursor"):
@@ -281,8 +342,14 @@ def check_setup(dist, system, arch):
         before = snapshot(home)
         data = run("setup", "--tool", "codex", "--yes")
         require(data["plan"]["manager"].get("commandMode") == "bin", "missing private bin command")
-        if system != "windows":
-            require(run("version", command="dev-workflows")["version"] == VERSION, "command lookup")
+        check = run("doctor", "--check-command", command=manager)
+        require(check["commandAccess"]["childProcess"] == "passed", "command lookup")
+        if system == "windows":
+            pwsh = shutil.which("pwsh") or shutil.which("powershell")
+            if pwsh:
+                result = invoke([pwsh, "-NoProfile", "-NonInteractive", "-Command",
+                                 r'. "$HOME\.dev-workflows\shell\activate.ps1"'])
+                require("Available on PATH" in result, "managed Windows launcher misidentified")
         run("uninstall")
         require(snapshot(home) == before, "private bin uninstall changed files")
         print("PASS · existing ~/bin · manager · uninstall")
@@ -305,9 +372,15 @@ def check_setup(dist, system, arch):
                 startup = ["-di"] if shell == "zsh" else ["--noprofile", "-i"]
                 result = invoke([executable, *startup, "-c", "cd / && dev-workflows version"])
                 require(f"dev-workflows {VERSION}" in result, f"no command after {shell} startup")
-                run("uninstall")
+                guard = """cd / || exit 1
+env dev-workflows doctor --check-command || exit 2
+"$DW_BUNDLE/dev-workflows" uninstall --yes || exit 3
+dev-workflows version
+test "$?" = 127 && ! command -v dev-workflows"""
+                result = invoke([executable, *startup, "-c", guard])
+                require("已清理当前终端的临时入口" in result, f"{shell} left a stale startup function")
                 require(snapshot(home) == before, f"uninstall of {shell} entry")
-                print(f"PASS · {shell} · explicitly requested command · uninstall")
+                print(f"PASS · {shell} · new interactive terminal · script · external uninstall · clean")
         require(not any(project.iterdir()), "test project changed")
 
 

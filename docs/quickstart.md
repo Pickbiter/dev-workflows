@@ -1,4 +1,4 @@
-# dev-workflows 0.1.5 · 安装与升级指南
+# dev-workflows 0.1.6 · 安装与升级指南
 
 一次用户级安装，可以在多个项目中使用。预编译包无需 Git、Go、Python 或管理员权限。先准备好要使用的本地客户端，管理器不会安装或登录客户端。
 
@@ -6,7 +6,7 @@
 
 ## 下载和校验
 
-从 [v0.1.5 的 Assets](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.5) 下载一个对应的 ZIP 和同版本 [SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.5/SHA256SUMS)，放在同一目录。页面上的 `Source code` 需要自行编译。
+从 [v0.1.6 的 Assets](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.6) 下载一个对应的 ZIP 和同版本 [SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.6/SHA256SUMS)，放在同一目录。页面上的 `Source code` 需要自行编译。
 
 | 系统 | 如何选择 |
 |---|---|
@@ -19,42 +19,44 @@
 **macOS · Apple 芯片**
 
 ```sh
-grep -E '^[[:xdigit:]]{64}  dev-workflows-0[.]1[.]5-darwin-arm64[.]zip$' SHA256SUMS | shasum -a 256 -c -
+grep -E '^[[:xdigit:]]{64}  dev-workflows-0[.]1[.]6-darwin-arm64[.]zip$' SHA256SUMS | shasum -a 256 -c -
 ```
 
 **macOS · Intel**
 
 ```sh
-grep -E '^[[:xdigit:]]{64}  dev-workflows-0[.]1[.]5-darwin-amd64[.]zip$' SHA256SUMS | shasum -a 256 -c -
+grep -E '^[[:xdigit:]]{64}  dev-workflows-0[.]1[.]6-darwin-amd64[.]zip$' SHA256SUMS | shasum -a 256 -c -
 ```
 
 **Linux · x86-64**
 
 ```sh
-grep -E '^[[:xdigit:]]{64}  dev-workflows-0[.]1[.]5-linux-amd64[.]zip$' SHA256SUMS | sha256sum -c -
+grep -E '^[[:xdigit:]]{64}  dev-workflows-0[.]1[.]6-linux-amd64[.]zip$' SHA256SUMS | sha256sum -c -
 ```
 
 **Linux · ARM64**
 
 ```sh
-grep -E '^[[:xdigit:]]{64}  dev-workflows-0[.]1[.]5-linux-arm64[.]zip$' SHA256SUMS | sha256sum -c -
+grep -E '^[[:xdigit:]]{64}  dev-workflows-0[.]1[.]6-linux-arm64[.]zip$' SHA256SUMS | sha256sum -c -
 ```
 
 **Windows · x64**
 
 ```powershell
-if ((Get-Content -LiteralPath .\SHA256SUMS -ErrorAction Stop) -contains ((Get-FileHash -LiteralPath .\dev-workflows-0.1.5-windows-amd64.zip -Algorithm SHA256 -ErrorAction Stop).Hash + '  dev-workflows-0.1.5-windows-amd64.zip')) { 'OK' } else { throw 'SHA256 FAIL' }
+if ((Get-Content -LiteralPath .\SHA256SUMS -ErrorAction Stop) -contains ((Get-FileHash -LiteralPath .\dev-workflows-0.1.6-windows-amd64.zip -Algorithm SHA256 -ErrorAction Stop).Hash + '  dev-workflows-0.1.6-windows-amd64.zip')) { 'OK' } else { throw 'SHA256 FAIL' }
 ```
 
 **Windows · ARM64**
 
 ```powershell
-if ((Get-Content -LiteralPath .\SHA256SUMS -ErrorAction Stop) -contains ((Get-FileHash -LiteralPath .\dev-workflows-0.1.5-windows-arm64.zip -Algorithm SHA256 -ErrorAction Stop).Hash + '  dev-workflows-0.1.5-windows-arm64.zip')) { 'OK' } else { throw 'SHA256 FAIL' }
+if ((Get-Content -LiteralPath .\SHA256SUMS -ErrorAction Stop) -contains ((Get-FileHash -LiteralPath .\dev-workflows-0.1.6-windows-arm64.zip -Algorithm SHA256 -ErrorAction Stop).Hash + '  dev-workflows-0.1.6-windows-arm64.zip')) { 'OK' } else { throw 'SHA256 FAIL' }
 ```
 
 ## 全新安装
 
-已安装旧版请直接看[升级步骤](#升级已有安装)。新用户解压整个 ZIP，在解压目录打开终端。**按当前终端选一条运行**，这样安装完成即可在当前终端切换到其他目录使用短命令。请保留解压目录，方便以后维护。
+已安装旧版请直接看[升级步骤](#升级已有安装)。每个 ZIP 自带一个同名的顶层目录，例如 `dev-workflows-0.1.6-darwin-arm64/`。请完整解压到没有同名文件夹的位置，进入能看到程序、安装脚本和 `README.md` 的那一层，再打开终端。保留这个目录方便以后升级、回滚或卸载。
+
+**按当前终端选一条运行**。安装复核成功后会尝试启用本终端和从这里启动的脚本。若希望新窗口也直接可用，请在确认前查看向导中的命令目录和 `c` 选项。
 
 **Zsh**（macOS 常用）
 
@@ -92,7 +94,7 @@ source ./setup.bash
 | `g keep` | 保留现有协作约定，新客户端跳过新增 |
 | `g auto` 或 `g required` | 尝试安全新增，或要求全部所选入口可用 |
 | `g off` | **停用并移除**未被改动的托管约定，预览会列出文件。个人文件始终保留 |
-| `c` | 查看命令入口选项。`c off` 停用附加入口和启用脚本，保留管理器 |
+| `c` | 查看本机支持的入口。通常保留 `c auto`。已有启动文件发生冲突时也可输入 `c auto` 继续，或 `c off` 只保留管理器，跳过附加入口 |
 | `l custom` 或 `l standard` | 针对启用了自定义目录的客户端，选择环境变量指定的位置或标准位置 |
 
 安装按包追加。首次选 `p 4,5` 会显示本次复核 `9/9`、已登记总计 9。全量安装后再选 `p 4,5` 仍会复核 9 项，另保留 3 项，总计 12。未选的包和客户端不会因这次选择而卸载。
@@ -105,19 +107,37 @@ source ./setup.bash
 dev-workflows version
 ```
 
-首行应显示 `dev-workflows 0.1.5`。然后检查已登记范围。
+首行应显示 `dev-workflows 0.1.6`。然后检查已登记范围。
 
 ```sh
 dev-workflows doctor
 ```
 
-全包应当每个目标显示 `12/12`。`doctor` 核对文件与登记。接着重载 Cursor 窗口，在各客户端打开新会话，按[使用指南](usage.md)检查菜单和实际调用。
+全包应当每个目标显示 `12/12`。重载 Cursor 窗口，在各客户端打开新会话，按[使用指南](usage.md)检查菜单和实际调用。
+
+**在将来要使用命令的环境中复测**。例如另开一个终端，进入其他目录，执行下方命令。在 IDE 的“进程”任务中把程序填为 `dev-workflows`，将 `doctor` 和 `--check-command` 分别作为两个参数。
+
+```sh
+dev-workflows doctor --check-command
+```
+
+“当前进程 PATH · 已找到”和“独立子进程 · 通过”表示该环境可以直接启动本版命令。其他窗口和应用各自有独立环境，见[脚本和 IDE 验证](usage.md#在终端脚本和-ide-中验证命令)。
+
+**完整路径检查通过，为什么短命令仍然找不到？** 用完整路径运行 `doctor` 会直接打开管理器，检查安装文件和登记。它可以返回 `0`。同样用完整路径运行 `doctor --check-command`，还要验证当前进程能否通过 PATH 找到并启动已登记的命令。如果输出“当前进程 PATH · 未找到”，退出码为 `1`。这种情况下无需重装，按下节启用当前终端后再试。
 
 ## 管理器与命令查找
 
-**当前终端**通过 `source` 或 PowerShell 点加载运行安装脚本。安装复核成功后，如当前没有同名命令，会在该终端定义一个函数，直接调用管理器。安装脚本不改 PATH 和已有启动文件。取消、预览、失败、停用入口时不会新增该函数。已有同名入口时会予以保留，请先用 `type -a dev-workflows` 或 `Get-Command dev-workflows -All` 核对来源。
+管理器安装在 `~/.local/bin/dev-workflows`，Windows 为 `%USERPROFILE%\.local\bin\dev-workflows.exe`。不需要进入项目、复制脚本到仓库或授予管理员权限。
 
-**新终端**会重新查找命令。已有 `~/.local/bin` 在 PATH 中，或管理器在 PATH 中已有的安全 `~/bin` 建立了转发入口时，可直接用短命令。也可在向导明确选择创建缺失的启动文件。新窗口里请用 `dev-workflows version` 验证。既有启动文件、别名、其他同名程序和设备策略都可能影响解析。
+| 预览中看到的情况 | 安装后怎么用 |
+|---|---|
+| `~/.local/bin` 已在 PATH | 直接使用管理器。使用此目录的新窗口、脚本和 IDE 也能找到它 |
+| 已有安全的 `~/bin` 在 PATH | 默认在此目录新建转发入口，指向同一管理器。Windows 使用原生 `.exe` |
+| 列出其他个人目录 | 只有手动选择对应选项才会使用。请确认目标程序也会搜索该目录 |
+| 暂无可用命令目录 | 安装脚本临时把 `~/.dev-workflows/bin` 追加到本终端 PATH 的末尾。继承它的非交互脚本和 IDE 可直接调用。独立窗口可选择下方的持久启用方式 |
+| 已有别名、函数或其他同名程序 | 保留原入口，用完整路径。可先用 `type -a dev-workflows` 或 `Get-Command dev-workflows -All` 检查来源 |
+
+默认不写永久 PATH，不改已有启动文件。只有选择了附加入口并成功加载启用脚本，才可能临时改变当前终端环境。预览、取消、失败和 `c off` 都不会新增临时入口。再次加载会识别当前版本创建的函数，不重复追加。
 
 遇到 `command not found` 且没有同名冲突时，按所用终端加载一次即可，无需重装。
 
@@ -147,14 +167,35 @@ source "$HOME/.dev-workflows/shell/activate.sh"
 & "$HOME\.local\bin\dev-workflows.exe" doctor
 ```
 
-| 命令入口 | 写入范围 |
-|---|---|
-| 默认 `auto` | 管理器和 `~/.dev-workflows/shell/` 下的启用脚本。仅在必要且安全时使用已有 PATH 中的 `~/bin` |
-| `off` | 跳过或移除未改动的托管附加入口与启用脚本。已打开的终端可能仍保留原函数，关闭窗口即可 |
-| `zsh` 或 `bash` | 明确选 `c zsh` 或 `c bash` 后，只尝试新建缺失的 `~/.zshrc` 或 `~/.bashrc`。只有加载该文件的新窗口生效 |
-| `pwsh` 或 `powershell` | 只尝试新建缺失的 `~/Documents/PowerShell/Microsoft.PowerShell_profile.ps1` 或 `~/Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1`。重定向和设备策略可能影响加载 |
+### 需要新窗口长期使用时
 
-选定的启动文件已存在时，即使为空也会保留。改选 `c auto` 即可继续。旧用户可预览 `./dev-workflows update --command-mode auto --dry-run`。脚本和启动文件被手动修改后会触发保护。仅安装管理器时可预览 `./dev-workflows install --manager-only --dry-run`。
+向导输入 `c` 查看本机选项。选择一项会重新预览，先用 `d` 核对变更，再决定是否输入 `y`。可在安装后使用 `update --command-mode 选项名` 切换，替换原先选中的附加入口。未指定该参数的升级保留原偏好。
+
+| 向导输入 | 适用范围和写入位置 |
+|---|---|
+| `c auto` | 优先复用前述命令目录。默认创建 `~/.dev-workflows/shell/` 中的启用脚本和 `~/.dev-workflows/bin/` 中的专用入口 |
+| `c tools-bin`、`c scripts-bin`、`c commands` | 分别使用 `~/tools/bin`、`~/scripts/bin`、`~/commands`。仅使用已存在、在 PATH 中且通过归属和目录检查的位置 |
+| `c zsh`、`c bash` | 只新建缺失的 `~/.zshrc` 或 `~/.bashrc`，加载统一启用脚本。Bash 登录终端可能只读 `.bash_profile` 等文件，跳过 `.bashrc` |
+| `c pwsh`、`c powershell` | 仅新建缺失的 `~/Documents/PowerShell/Microsoft.PowerShell_profile.ps1` 或 `~/Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1`。重定向、启动参数和设备策略可能影响加载 |
+| `c environment` | Linux 标准配置目录下新建 `~/.config/environment.d/90-dev-workflows.conf`。重新登录后，只有从相应 [systemd 用户服务](https://www.freedesktop.org/software/systemd/man/latest/environment.d.html)继承环境的进程才可能生效 |
+| `c user-path` | Windows 明确选择并确认后，向当前用户 PATH 的末尾追加专用目录。保留原类型、变量和顺序，不写系统 PATH。完全退出并重开目标应用，仍未生效时可注销再登录 |
+| `c off` | 保留管理器和所选技能，不创建附加入口，移除已登记且未改动的启用脚本和附加入口 |
+
+已有启动文件即使为空也会保留。输入 `c auto` 重新预览，或用 `c off` 跳过。安装器不会自动把系统目录、项目、虚拟环境或链接目录当成个人命令目录。手动改过托管文件或 Windows 用户 PATH 后，相关操作会停止，避免覆盖个人改动。
+
+例如在新版本解压目录预览切换到 Zsh 启动文件。文件已存在时，继续使用原文件和临时启用方式即可。
+
+```sh
+./dev-workflows update --command-mode zsh --dry-run
+```
+
+确认预览中的文件和回滚快照影响后再执行。
+
+```sh
+./dev-workflows update --command-mode zsh
+```
+
+只需要管理器时可预览 `./dev-workflows install --manager-only --dry-run`。不需要附加入口时再加 `--command-mode off`。Windows 请把 `./dev-workflows` 换成 `.\dev-workflows.exe`。
 
 ## 自定义客户端目录
 
@@ -197,7 +238,7 @@ source "$HOME/.dev-workflows/shell/activate.sh"
 
 ## 升级已有安装
 
-支持从 0.1.0 至 0.1.4 的已识别版本升级。保留原安装，在 **0.1.5 解压目录**先核对程序版本。
+支持从 0.1.0 至 0.1.5 的已识别版本升级。保留原安装，在 **0.1.6 解压目录**先核对程序版本。
 
 ```sh
 ./dev-workflows version
@@ -206,16 +247,18 @@ source "$HOME/.dev-workflows/shell/activate.sh"
 只预览升级。
 
 ```sh
-./dev-workflows update --version 0.1.5 --dry-run
+./dev-workflows update --version 0.1.6 --dry-run
 ```
 
 确认版本、联动包与快照提示后，单独运行升级。
 
 ```sh
-./dev-workflows update --version 0.1.5
+./dev-workflows update --version 0.1.6
 ```
 
-升级后按[命令查找说明](#管理器与命令查找)启用当前终端，运行 `dev-workflows doctor`。升级不会自动下载，保留已有能力包、协作约定和入口偏好。0.1.0 至 0.1.2 首次升级会新增管理器。0.1.3 和 0.1.4 会核验原管理器来源，自编译版本无法确认时请保留原文件，用原程序核对。若提示操作中断，请先用原版程序检查 `recover --dry-run`。
+0.1.5 已登记的启动文件和启用脚本会先核对内容和权限，手动改过的文件会阻止迁移。原来选择 `off` 的用户仍然保持关闭。已经打开的窗口可能保留旧版函数，升级或回滚后请新开终端复测。
+
+升级后按[命令查找说明](#管理器与命令查找)启用当前终端，运行 `dev-workflows doctor`。升级不会自动下载，保留已有能力包、协作约定和入口偏好。0.1.0 至 0.1.2 首次升级会新增管理器。0.1.3 至 0.1.5 会核验原管理器来源，自编译版本无法确认时请保留原文件，用原程序核对。若提示操作中断，请先用原版程序检查 `recover --dry-run`。
 
 局部升级可加 `--tool codex --pack quality`。共用技能的登记会一起升级，未选的独立插件保留原版。升级后可用向导追加客户端或能力包。
 
@@ -274,7 +317,7 @@ source "$HOME/.dev-workflows/shell/activate.sh"
 | 卸载全部已登记内容 | `./dev-workflows uninstall --scope user --dry-run` | `./dev-workflows uninstall --scope user` |
 
 - `~/.dev-workflows/previous.json` 保留最近一次有实际变化的 `update` 或 `optimize` 快照。重复执行且内容一致时保留快照。下一次有效升级或整理会替换快照，成功回滚或执行有变更的 `setup`、`install`、`uninstall` 会清除它。先核对预览的提示。
-- 在其他进程或从解压目录卸载时，已经打开的终端可能还保留本次加载的临时函数。下次调用会报告入口已移除并清理该函数。关闭终端也可结束临时启用。
+- 从其他窗口卸载后，已经打开的终端首次调用临时函数会提示入口已移除，返回 `127` 并清理该函数。若 PATH 仍是启用时的值，会一并撤回临时追加。之后手动修改过的 PATH 会保留。其他子进程已继承的环境可随窗口关闭自然结束。
 - `~/.dev-workflows/pending.json` 用于恢复中断的操作。不要手删日志。普通写入失败会尝试自动撤销。如果文件、快照或记录发生了无法核实的变化，先保存手工内容并核查路径。恢复时使用同一份发布程序。恢复机制不能代替设备备份。
 - 若在日志发布前强制终止，技能、管理器和规则尚未开始改动。此时可能在 `~/.dev-workflows` 中留下隐藏暂存文件。没有有效日志时 `recover` 不会猜测文件归属或批量清理。请先用 `doctor` 复核安装。
 - 回滚会重新预检启用的约定、原升级范围及共享依赖。若期间出现了新的 Codex 覆盖指令或同名 Cursor 插件，回滚会保留快照并报告冲突。保留新建的用户规则目录。0.1.3 及以上版本分包登记存在而总登记丢失时，停止写入并核对备份。

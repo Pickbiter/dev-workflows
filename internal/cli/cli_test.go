@@ -70,7 +70,7 @@ func TestNonMutatingCommands(t *testing.T) {
 		t.Fatal("missing version")
 	}
 	preview := query(t, 0, "install", "--tool", "codex", "--dry-run")
-	if !preview.DryRun || preview.Applied || len(preview.Plan.Entries) != 1 || preview.Plan.Count != 13 {
+	if !preview.DryRun || preview.Applied || len(preview.Plan.Entries) != 1 || preview.Plan.Count != 14 {
 		t.Fatal(preview)
 	}
 	if !strings.Contains(call(t, 0, "install", "--tool", "claude-code", "--dry-run"), "~/.claude/skills/report-progress/SKILL.md") {
@@ -127,7 +127,7 @@ func TestListPackFiltersPlansAndAvailableSkillsTogether(t *testing.T) {
 func TestListedContextMatchesPortableInstall(t *testing.T) {
 	home := sandbox(t)
 	list := query(t, 0, "list")
-	if list.Version != "0.1.5" {
+	if list.Version != "0.1.6" {
 		t.Fatal("unexpected release", list.Version)
 	}
 	for _, client := range []struct{ name, root string }{
@@ -162,7 +162,7 @@ func TestAllClientsAndDoctor(t *testing.T) {
 	fakePrograms(t, home, "claude", "codex", "cursor")
 	args := []string{"install", "--scope", "user", "--tool", "all", "--pack", "all"}
 	r := query(t, 0, args...)
-	if !r.Applied || len(r.Clients) != 3 || len(r.Plan.Entries) != 15 || r.Plan.Count != 63 {
+	if !r.Applied || len(r.Clients) != 3 || len(r.Plan.Entries) != 15 || r.Plan.Count != 64 {
 		t.Fatalf("bad installation %+v", r)
 	}
 	for _, e := range r.Plan.Entries {

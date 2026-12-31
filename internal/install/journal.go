@@ -13,14 +13,15 @@ import (
 )
 
 type undoLog struct {
-	Format        int      `json:"format"`
-	Command       string   `json:"command"`
-	Steps         []step   `json:"steps"`
-	Created       []string `json:"created,omitempty"`
-	Token         string   `json:"token,omitempty"`
-	Targets       []target `json:"targets,omitempty"`
-	GuidanceTools []Tool   `json:"guidanceTools,omitempty"`
-	Profiles      Profiles `json:"profiles,omitempty"`
+	Format        int       `json:"format"`
+	Command       string    `json:"command"`
+	Steps         []step    `json:"steps"`
+	Created       []string  `json:"created,omitempty"`
+	Token         string    `json:"token,omitempty"`
+	Targets       []target  `json:"targets,omitempty"`
+	GuidanceTools []Tool    `json:"guidanceTools,omitempty"`
+	Profiles      Profiles  `json:"profiles,omitempty"`
+	UserPath      *pathEdit `json:"userPath,omitempty"`
 }
 
 type target struct {
@@ -29,7 +30,7 @@ type target struct {
 }
 
 func (b *batch) encodePending() []byte {
-	return encode(undoLog{Format: 1, Profiles: b.profiles, Command: b.command, Steps: b.steps, Created: b.created, Token: b.token})
+	return encode(undoLog{Format: 1, Profiles: b.profiles, UserPath: b.pathEdit, Command: b.command, Steps: b.steps, Created: b.created, Token: b.token})
 }
 
 type pins map[string]map[string]bool
@@ -64,11 +65,11 @@ func (profiles Profiles) allowedFiles(home string, c skills.Catalog) pins {
 				if t != src {
 					add(binding(t, src, pack))
 				}
-				if !profiles.shareable(src) {
-					continue
-				}
 				for version := range legacy {
-					rec, old := oldReceipt(version, t, src, pack, files)
+					if version != "0.1.5" && !profiles.shareable(src) {
+						continue
+					}
+					rec, old := profiles.oldReceipt(version, t, src, pack, files)
 					add(old)
 					for name, sha := range rec.SHA256 {
 						m.add(name, sha)
@@ -78,15 +79,28 @@ func (profiles Profiles) allowedFiles(home string, c skills.Catalog) pins {
 		}
 	}
 	for _, method := range []string{"agents-md", "user-rule", "local-plugin", "session-start"} {
-		for _, version := range []string{c.Version, "0.1.4", "0.1.3"} {
+		for _, version := range []string{c.Version, "0.1.5", "0.1.4", "0.1.3"} {
 			for _, f := range profiles.guidance(home, version, method) {
 				add(f)
 			}
 		}
 	}
 	add(activation())
-	for _, f := range commandFiles() {
+	add(oldActivation())
+	for _, f := range legacyCommandFiles() {
 		add(f)
+	}
+	for _, f := range commandFiles() {
+		if f.data != nil {
+			add(f)
+		} else {
+			m[f.name] = map[string]bool{}
+		}
+	}
+	if f := sessionBin(); f.data != nil {
+		add(f)
+	} else {
+		m[f.name] = map[string]bool{}
 	}
 	return m
 }
@@ -128,6 +142,15 @@ func loadLog(home *os.Root, c skills.Catalog, raw []byte, pending bool) (undoLog
 		seen[d.Path] = true
 		if d.Before == nil {
 			parents(d.Path, func(dir string) { newParents[dir] = true })
+		}
+		if isNativeEntry(d.Path) {
+			if (d.Before != nil && (!sameMode(d.Before.Mode, 0700) || !trustedLauncher(hashOf(d.Before)))) || (d.After != "" && (!sameMode(d.AfterMode, 0700) || !trustedLauncher(d.After))) {
+				return log, fmt.Errorf("无法恢复未登记的原生命令入口")
+			}
+			continue
+		}
+		if d.Path == sessionBin().name && ((d.Before != nil && !sameMode(d.Before.Mode, 0700)) || (d.After != "" && !sameMode(d.AfterMode, 0700))) {
+			return log, fmt.Errorf("转发器权限异常")
 		}
 		for mode, entry := range commandFiles() {
 			if d.Path == entry.name && ((d.Before != nil && !sameMode(d.Before.Mode, entryMode(mode))) || (d.After != "" && !sameMode(d.AfterMode, entryMode(mode)))) {
@@ -173,6 +196,29 @@ func loadLog(home *os.Root, c skills.Catalog, raw []byte, pending bool) (undoLog
 			return log, fmt.Errorf("恢复目录与变更不符 %s", dir)
 		}
 	}
+	if e := log.UserPath; e != nil {
+		if !e.Proof.valid() || !validStoredMode(c.Version, "user-path") {
+			return log, fmt.Errorf("未知的用户 PATH 记录")
+		}
+		// Require a matching index transition. A recovered suffix must
+		// belong to the registered user, never a path from journal data.
+		var prior *pathProof
+		if !seen[statePath] {
+			return log, fmt.Errorf("用户 PATH 缺少登记变更")
+		}
+		for _, s := range log.Steps {
+			if s.Path == statePath && s.Before != nil {
+				state, err := readState(c, s.Before.Data)
+				if err != nil {
+					return log, err
+				}
+				prior = state.UserPath
+			}
+		}
+		if e.Remove && (prior == nil || *prior != e.Proof) || !e.Remove && prior != nil {
+			return log, fmt.Errorf("用户 PATH 与原登记不符")
+		}
+	}
 	return log, nil
 }
 
@@ -184,7 +230,7 @@ func (p *Plan) checkpoint(prev *image) error {
 		return nil
 	}
 	if b.command == "update" || b.command == "optimize" {
-		log := undoLog{Format: 1, Profiles: b.profiles, Command: b.command, Steps: b.steps, Created: b.created}
+		log := undoLog{Format: 1, Profiles: b.profiles, UserPath: b.pathEdit, Command: b.command, Steps: b.steps, Created: b.created}
 		for _, e := range p.Entries {
 			log.Targets = append(log.Targets, target{e.Tool, e.Pack})
 		}
@@ -207,6 +253,9 @@ func (p *Plan) checkpoint(prev *image) error {
 func (p *Plan) restore(log undoLog, source *image, recovering bool) error {
 	b := p.batch
 	b.recovering = recovering
+	if err := p.restoreUserPath(log.UserPath, recovering); err != nil {
+		return err
+	}
 	if recovering {
 		b.pending = source
 		b.token = log.Token
@@ -276,7 +325,7 @@ func (p *Plan) removeScratch(s step, token string) error {
 		return err
 	}
 	ok := len(im.Data) == 0 || hashOf(im) == s.After || (s.Before != nil && bytes.HasPrefix(s.Before.Data, im.Data))
-	if !ok && s.Path == managerPath() {
+	if !ok && (s.Path == managerPath() || isNativeEntry(s.Path)) {
 		exe, err := executable()
 		ok = err == nil && digest(exe) == s.After && bytes.HasPrefix(exe, im.Data)
 	}

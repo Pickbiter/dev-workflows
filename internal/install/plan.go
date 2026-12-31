@@ -34,6 +34,7 @@ type Entry struct {
 }
 
 type Plan struct {
+	UserPath      string            `json:"userPathAction,omitempty"`
 	Profiles      Profiles          `json:"profiles,omitempty"`
 	Registered    map[Tool][]string `json:"-"` // complete input inventory, even for a scoped plan
 	Incomplete    bool              `json:"-"`

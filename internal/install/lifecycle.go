@@ -27,6 +27,9 @@ func Prepare(home *os.Root, c skills.Catalog, req Request) Plan {
 	p := Plan{catalog: c}
 	p.start(home, req.Command)
 	p.conflict(p.prepare(req))
+	if p.Conflicts == 0 && len(p.batch.steps) > 0 && !p.batch.recovering {
+		p.conflict(p.batch.checkTargets(true))
+	}
 	return p
 }
 
@@ -34,7 +37,7 @@ func (p *Plan) prepare(req Request) error {
 	b, c := p.batch, p.catalog
 	home := b.root
 	if mode := req.CommandMode; mode != "" {
-		if mode == "bin" || mode != "auto" && !validCommandMode(mode) {
+		if !ValidCommandMode(mode) {
 			return fmt.Errorf("当前系统不支持命令入口 %q", mode)
 		}
 		if req.Command != "install" && req.Command != "update" {
@@ -306,6 +309,7 @@ func (p *Plan) validateCurrent(reg inventory, s state, log undoLog) error {
 	// change during the update. The inverse plan supplies its own checks.
 	check := Plan{catalog: p.catalog}
 	check.start(p.batch.root, "rollback")
+	check.batch.profiles = p.batch.profiles
 	if err := check.manager(&s, true); err != nil {
 		return err
 	}

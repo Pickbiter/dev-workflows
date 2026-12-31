@@ -53,6 +53,10 @@ def make_zip(directory, system, arch, defect=None):
             write(archive, entry, b"outdated" if defect == "stale" and entry == "README.md" else data, 0o644)
         for entry in assets.NOTICES:
             write(archive, entry, b"license", 0o644)
+        if defect == "flat":
+            archive.writestr("README.md", "do not prompt for an existing README")
+        if defect == "escape":
+            archive.writestr(file.stem + "/../setup.zsh", "escape")
         if defect == "extra":
             write(archive, "unrelated.txt", b"no", 0o644)
     return file
@@ -77,7 +81,7 @@ class ReleaseAssets(unittest.TestCase):
                 assets.check_documents(self.directory)
 
     def test_launchers_are_not_optional_and_archive_must_match_source(self):
-        for defect in ("missing", "mode", "arch", "extra", "stale", "session"):
+        for defect in ("missing", "mode", "arch", "extra", "stale", "session", "flat", "escape"):
             with self.subTest(defect=defect):
                 file = make_zip(self.directory, "darwin", "arm64", defect)
                 with self.assertRaises(ValueError):
@@ -88,6 +92,10 @@ class ReleaseAssets(unittest.TestCase):
         sums = self.directory / "SHA256SUMS"
         sums.write_bytes("".join(f"{sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in files).encode())
         assets.verify(self.directory)
+        for file in files:
+            with ZipFile(file) as archive:
+                self.assertEqual({name.split("/")[0] for name in archive.namelist()}, {file.stem})
+                self.assertIn(file.stem + "/README.md", archive.namelist())
         mirror = {assets.DOWNLOAD + f.name: f.read_bytes() for f in [sums, *files]}
         mirror[assets.TAG] = b"tag"
         seen = []

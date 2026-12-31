@@ -37,7 +37,7 @@ const usage = `dev-workflows · 用户级研发工作流管理器
   dev-workflows rollback
   dev-workflows recover
   dev-workflows uninstall [--tool 工具] [--pack 名称]
-  dev-workflows doctor  [--scope user] [--tool 工具] [--pack 名称] [--json]
+  dev-workflows doctor  [--scope user] [--tool 工具] [--pack 名称] [--check-command] [--json]
   dev-workflows guidance [--json]
   dev-workflows version [--json]
 
@@ -50,9 +50,12 @@ const usage = `dev-workflows · 用户级研发工作流管理器
 setup   显示范围，确认后安装并复核。--yes 跳过交互，--dry-run 只预览。
 --profile-mode standard|custom  仅 setup/install 可显式选择标准或当前自定义配置。
         自定义位置须是主目录内已有的个人目录。已登记的客户端不自动迁移。
---command-mode auto|off|zsh|bash|pwsh|powershell  适用于 setup/install/update。
-        默认提供终端启用脚本，可复用 PATH 中的安全 ~/bin。off 停用附加入口。
-        显式选择终端时仅创建缺失的启动文件。
+--command-mode 适用于 setup/install/update。auto 安全选择，off 停用附加入口。
+        zsh、bash、pwsh、powershell 只可显式创建缺失的启动文件。可选已有
+        个人目录 tools-bin、scripts-bin、commands。Linux 可选 environment，
+        Windows 可选 user-path（须明确确认）。不改已有启动文件或系统 PATH。
+--check-command 仅 doctor。验证当前进程查找结果，实际启动已核实的命令检查版本。
+        建议在新终端、脚本和 IDE 的独立进程任务中分别执行。
 optimize  仅整理当前版本的 Cursor 独立副本，支持回滚。
 --scope user  仅支持用户级。所有写入命令支持 --dry-run，只预览，不写入。
 --guidance auto|keep|required|off  新客户端默认 auto，已登记客户端默认保持原状。
@@ -69,7 +72,7 @@ uninstall  不指定范围时移除全部已登记内容，包括管理器。先
   ./dev-workflows install --scope user --tool all --pack all --dry-run
   ./dev-workflows install --tool codex --pack engineering --pack quality
   ./dev-workflows doctor --tool codex
-  ./dev-workflows update --version 0.1.5 --guidance auto --dry-run
+  ./dev-workflows update --version 0.1.6 --guidance auto --dry-run
 
 仅支持本机用户级安装，不修改业务项目。`
 
@@ -83,10 +86,12 @@ type options struct {
 	commandMode            string
 	yes                    bool
 	shellSetup             bool
+	checkCommand           bool
 	confirm                func(result) error
 }
 
 type result struct {
+	Access       *commandAccess `json:"commandAccess,omitempty"`
 	Status       string         `json:"status,omitempty"`
 	Verification []verification `json:"verification,omitempty"`
 	cancelled    bool
@@ -114,7 +119,9 @@ func parse(args []string, c skills.Catalog) (options, error) {
 	switch o.command {
 	case "setup", "install", "doctor", "update", "uninstall", "rollback", "recover", "optimize":
 		set.StringVar(&scope, "scope", "user", "")
-		if o.command != "doctor" {
+		if o.command == "doctor" {
+			set.BoolVar(&o.checkCommand, "check-command", false, "")
+		} else {
 			set.BoolVar(&o.dryRun, "dry-run", false, "")
 			set.BoolVar(&o.yes, "yes", false, "")
 		}
@@ -148,7 +155,7 @@ func parse(args []string, c skills.Catalog) (options, error) {
 		}
 		if o.command == "install" || o.command == "update" || o.command == "setup" {
 			set.Func("command-mode", "", func(v string) error {
-				if !slices.Contains([]string{"auto", "off", "zsh", "bash", "pwsh", "powershell"}, v) {
+				if !slices.Contains([]string{"auto", "off", "zsh", "bash", "pwsh", "powershell", "user-path", "environment", "tools-bin", "scripts-bin", "commands"}, v) {
 					return fmt.Errorf("未知命令入口 %q", v)
 				}
 				o.commandMode = v
@@ -264,7 +271,7 @@ func RunConsole(args []string, input io.Reader, stdout, stderr io.Writer, intera
 		} else {
 			if interactive && !o.dryRun && !o.yes && !o.json && o.command != "doctor" {
 				o.confirm = func(view result) error {
-					if len(view.Plan.Changes) == 0 {
+					if len(view.Plan.Changes) == 0 && view.Plan.UserPath == "" {
 						return nil
 					}
 					view.DryRun = true
@@ -404,6 +411,7 @@ func (r *result) execute(o options, c skills.Catalog) error {
 	r.Plan = &p
 	if o.command == "doctor" {
 		r.Status = diagnose(p, c)
+		r.Access = inspectAccess(p)
 	}
 	if p.Conflicts != 0 {
 		detail := "请核对列出的路径与来源，保留手工内容"
@@ -433,10 +441,16 @@ func (r *result) execute(o options, c skills.Catalog) error {
 			return fmt.Errorf("有未安装的能力包，请在解压目录运行 %s 并附上相同的工具和能力包参数", install.BundleCommand("install --dry-run"))
 		}
 		r.Verification = verificationFor(p, c, nil)
+		if o.checkCommand {
+			return r.checkCommand(root)
+		}
 		return nil
 	}
 	if o.dryRun {
 		return nil
+	}
+	if p.UserPath != "" && o.confirm == nil && !o.yes {
+		return errors.New("本次需变更 Windows 用户 PATH，请先预览，再在交互终端确认或显式指定 --yes")
 	}
 	if o.confirm != nil {
 		if err := o.confirm(*r); err != nil {
@@ -478,6 +492,7 @@ func (r *result) execute(o options, c skills.Catalog) error {
 			p.Manager.OnPath = checked.Manager.OnPath
 			p.Manager.Shadowed = checked.Manager.Shadowed
 			p.Manager.Activation = checked.Manager.Activation
+			p.Manager.Resolved = checked.Manager.Resolved
 		}
 		p.Optimizations = checked.Optimizations
 	}

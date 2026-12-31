@@ -73,6 +73,11 @@ func (p Plan) commit(home *os.Root) error {
 		return err
 	}
 	defer unlock()
+	if !b.recovering {
+		if err := b.checkTargets(true); err != nil {
+			return err
+		}
+	}
 	if err := b.profiles.verify(home); err != nil {
 		return err
 	}
@@ -160,7 +165,16 @@ func (p Plan) commit(home *os.Root) error {
 	if err := p.verify(); err != nil {
 		return abort(err)
 	}
+	if err := b.replayUserPath(b.pathEdit); err != nil {
+		return abort(err)
+	}
 	if err := replace(home, pendingPath, pending, nil); err != nil {
+		if b.pathEdit != nil && !b.recovering {
+			undo := b.pathEdit.inverse()
+			if reverse := b.replayUserPath(&undo); reverse != nil {
+				return errors.Join(err, reverse, fmt.Errorf("保留恢复记录，请核对用户 PATH"))
+			}
+		}
 		return abort(err)
 	}
 	// Only rmdir known directories, deepest first. An unrelated file left

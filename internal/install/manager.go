@@ -35,27 +35,32 @@ var managerPins013 []byte
 //go:embed managers014.json
 var managerPins014 []byte
 
+//go:embed managers015.json
+var managerPins015 []byte
+
 func previousManager(hash string) bool {
-	return pinnedManager("0.1.3", hash) || pinnedManager("0.1.4", hash)
+	return pinnedManager("0.1.3", hash) || pinnedManager("0.1.4", hash) || pinnedManager("0.1.5", hash)
 }
 
 func pinnedManager(version, hash string) bool {
-	data := map[string][]byte{"0.1.3": managerPins013, "0.1.4": managerPins014}[version]
+	data := map[string][]byte{"0.1.3": managerPins013, "0.1.4": managerPins014, "0.1.5": managerPins015}[version]
 	var pins map[string][]string
 	return json.Unmarshal(data, &pins) == nil && slices.Contains(pins[runtime.GOOS+"-"+runtime.GOARCH], hash)
 }
 
 type Manager struct {
-	Path        string `json:"path"`
-	Status      string `json:"status"`
-	Version     string `json:"version,omitempty"`
-	OnPath      bool   `json:"onPath"`
-	Shadowed    bool   `json:"shadowed,omitempty"`
-	Entry       string `json:"entry,omitempty"`
-	Mode        string `json:"commandMode,omitempty"`
-	Hint        string `json:"hint,omitempty"`
-	Activation  string `json:"activation,omitempty"`
-	EntryAction string `json:"entryAction,omitempty"`
+	Path        string             `json:"path"`
+	Status      string             `json:"status"`
+	Version     string             `json:"version,omitempty"`
+	OnPath      bool               `json:"onPath"`
+	Shadowed    bool               `json:"shadowed,omitempty"`
+	Entry       string             `json:"entry,omitempty"`
+	Mode        string             `json:"commandMode,omitempty"`
+	Hint        string             `json:"hint,omitempty"`
+	Activation  string             `json:"activation,omitempty"`
+	EntryAction string             `json:"entryAction,omitempty"`
+	Resolved    string             `json:"resolved,omitempty"`
+	Candidates  []CommandCandidate `json:"candidates,omitempty"`
 }
 
 // The index records only what we own. In particular it never stores the
@@ -67,10 +72,11 @@ type state struct {
 	Packs    map[Tool][]string `json:"packs"`
 	Dirs     []string          `json:"createdDirectories,omitempty"`
 	// Keep omitempty at the end to round-trip the signed-off 0.1.3 format.
-	CommandMode   string   `json:"commandMode,omitempty"`
-	CursorVersion string   `json:"cursorVersion,omitempty"`
-	Session       bool     `json:"session,omitempty"`
-	Profiles      Profiles `json:"profiles,omitempty"`
+	CommandMode   string     `json:"commandMode,omitempty"`
+	CursorVersion string     `json:"cursorVersion,omitempty"`
+	Session       bool       `json:"session,omitempty"`
+	Profiles      Profiles   `json:"profiles,omitempty"`
+	UserPath      *pathProof `json:"userPath,omitempty"`
 }
 
 type envelope struct {
@@ -95,7 +101,7 @@ func decode(raw []byte, v any) error {
 }
 
 func validStateVersion(c skills.Catalog, version string) bool {
-	return version == c.Version || (c.Version == "0.1.5" && (version == "0.1.3" || version == "0.1.4"))
+	return version == c.Version || (c.Version == "0.1.6" && (version == "0.1.3" || version == "0.1.4" || version == "0.1.5"))
 }
 
 func readState(c skills.Catalog, raw []byte) (state, error) {
@@ -109,10 +115,13 @@ func readState(c skills.Catalog, raw []byte) (state, error) {
 	if d, err := hex.DecodeString(s.Manager); !validStateVersion(c, s.Version) || s.Guidance == nil || s.Packs == nil || err != nil || len(d) != 32 {
 		return s, fmt.Errorf("管理器登记版本或校验值不受支持")
 	}
-	if s.CommandMode != "" && (s.Version == "0.1.3" || !validCommandMode(s.CommandMode)) {
+	if s.CommandMode != "" && (s.Version == "0.1.3" || !validStoredMode(s.Version, s.CommandMode)) {
 		return s, fmt.Errorf("未知的管理命令入口")
 	}
-	if s.Session != (s.Version == "0.1.5" && s.CommandMode != "off") {
+	if (s.CommandMode == "user-path") != (s.UserPath != nil) || s.UserPath != nil && !s.UserPath.valid() {
+		return s, fmt.Errorf("未知的用户 PATH 登记")
+	}
+	if s.Session != (s.Version >= "0.1.5" && s.CommandMode != "off") {
 		return s, fmt.Errorf("未知的终端启用文件")
 	}
 	if s.CursorVersion != "" && (s.Guidance[adapters.Cursor] != "local-plugin" || !validStateVersion(c, s.CursorVersion) || s.CursorVersion >= s.Version) {
@@ -137,7 +146,7 @@ func readState(c skills.Catalog, raw []byte) (state, error) {
 		return s, err
 	}
 	for t := range s.Profiles {
-		if s.Version != "0.1.5" || len(s.Packs[t]) == 0 {
+		if s.Version < "0.1.5" || len(s.Packs[t]) == 0 {
 			return s, fmt.Errorf("配置目录缺少对应的安装登记")
 		}
 	}
@@ -165,11 +174,12 @@ func managerInfo(home *os.Root) *Manager {
 	name := filepath.Join(home.Name(), managerPath())
 	m := &Manager{Path: managerPath(), Status: "absent"}
 	m.OnPath = onPath(filepath.Dir(name))
-	if found, err := exec.LookPath("dev-workflows"); (err == nil || errors.Is(err, exec.ErrDot)) && filepath.Clean(found) != name {
+	if found, err := LookCommand(); err == nil || errors.Is(err, exec.ErrDot) {
 		a, ae := os.Stat(found)
 		b, be := os.Stat(name)
-		if ae == nil && be == nil && os.SameFile(a, b) {
+		if err == nil && SameCommandPath(found, name) && ae == nil && be == nil && os.SameFile(a, b) {
 			m.OnPath = true
+			m.Resolved = m.Path
 		} else {
 			m.Shadowed = true
 		}
@@ -196,6 +206,7 @@ func (p *Plan) manager(s *state, want bool) error {
 	root := p.batch.root
 	m := managerInfo(root)
 	p.Manager = m
+	p.batch.oldManager = s.Manager
 	cmd := p.batch.command
 	if s.Manager == "" {
 		fi, err := inspect(root, m.Path)
@@ -212,8 +223,11 @@ func (p *Plan) manager(s *state, want bool) error {
 		if !want || cmd == "doctor" {
 			return nil
 		}
+		if err := checkParents(root, m.Path, true); err != nil {
+			return err
+		}
 		if m.OnPath && m.Shadowed {
-			found, err := exec.LookPath("dev-workflows")
+			found, err := LookCommand()
 			first := pathPosition(filepath.Dir(found))
 			if err != nil || first < 0 || first > pathPosition(filepath.Join(root.Name(), ".local", "bin")) {
 				return fmt.Errorf("新管理器会抢先解析现有命令 %s，已停止。请先核对 PATH 或已有安装", found)

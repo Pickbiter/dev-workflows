@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"dev-workflows/internal/adapters"
+	"dev-workflows/internal/install"
 	"dev-workflows/skills"
 )
 
@@ -132,6 +133,8 @@ func setupScope(w io.Writer, r result, c skills.Catalog, o *options) {
 		}
 		if p.Manager != nil {
 			printManager(w, *p.Manager, true)
+			showCommands(w, *p.Manager, o.shellSetup)
+			printPathAction(w, p.UserPath, true)
 		}
 		if p.Checkpoint == "discard" {
 			fmt.Fprintln(w, "此次变更会清除上次回滚快照。")
@@ -234,14 +237,8 @@ func askSetup(lines *bufio.Scanner, w io.Writer, r result, c skills.Catalog, o *
 			}
 			return revise
 		case "c":
-			modes := []string{"auto", "off", "bash", "zsh"}
-			if runtime.GOOS == "windows" {
-				modes = []string{"auto", "off", "powershell", "pwsh"}
-			}
-			if len(values) != 1 || !slices.Contains(modes, values[0]) {
-				fmt.Fprintln(w, "c auto 提供终端启用脚本，优先使用已有安全命令目录。c off 停用脚本和附加入口，保留管理器。")
-				fmt.Fprintf(w, "可选 c %s 或 c %s，仅在对应启动文件不存在时创建，新窗口生效。不会改写已有配置或 PATH。\n", modes[2], modes[3])
-				fmt.Fprintln(w, "已有启动文件可选 c auto，使用当前终端入口或完整路径。输入 d 可查看文件清单。")
+			if len(values) != 1 || !install.ValidCommandMode(values[0]) {
+				commandOptions(w)
 				continue
 			}
 			o.commandMode = values[0]
@@ -250,4 +247,54 @@ func askSetup(lines *bufio.Scanner, w io.Writer, r result, c skills.Catalog, o *
 			fmt.Fprintln(w, "可输入 t 1,2、p all、g auto、l custom、c、d 或 q。")
 		}
 	}
+}
+func commandOptions(w io.Writer) {
+	fmt.Fprintln(w, "c auto 安全选择（推荐） · c off 仅保留管理器。已有个人启动文件选 c auto 继续。")
+	switch runtime.GOOS {
+	case "windows":
+		fmt.Fprintln(w, "c pwsh 或 c powershell 仅创建缺失的 Profile。c user-path 仅确认后追加 Windows 用户 PATH。")
+	default:
+		fmt.Fprintln(w, "c zsh 或 c bash 仅创建缺失的启动文件。只对加载它的终端生效，登录 Bash 可能跳过 .bashrc。")
+		if runtime.GOOS == "linux" {
+			fmt.Fprintln(w, "c environment 单独创建 environment.d 配置，适用于 systemd 用户服务。")
+		}
+	}
+	fmt.Fprintln(w, "输入 d 核对明细，调整选项后仍需 y 确认。不会改写已有个人启动文件。")
+}
+
+func showCommands(w io.Writer, m install.Manager, sourced bool) {
+	if m.Shadowed || m.Mode == "off" {
+		return
+	}
+	for _, item := range m.Candidates {
+		fmt.Fprintf(w, "  可选 c %s · 已有个人命令目录 ~/%s（须显式选择）\n", item.Mode, item.Dir)
+	}
+	if m.OnPath || m.EntryAction == "create" && (strings.HasSuffix(m.Entry, "/dev-workflows") || strings.HasSuffix(m.Entry, "/dev-workflows.exe")) {
+		fmt.Fprintln(w, "  新终端、脚本和 IDE 需继承相同命令目录。安装后请分别运行 dev-workflows doctor --check-command。")
+		return
+	}
+	if sourced {
+		fmt.Fprintln(w, "  当前终端 · 启用时在本进程 PATH 末尾追加 ~/.dev-workflows/bin，脚本等子进程可继承。保留同名入口。")
+	} else {
+		fmt.Fprintln(w, "  独立程序无法修改父终端。完成后按提示加载启用脚本，临时启用当前终端与子进程。")
+	}
+	if m.Mode == "" || m.EntryAction == "remove" {
+		fmt.Fprintln(w, "  新窗口 · 暂无可用的命令目录。输入 c 查看持久启用选项。")
+	}
+	fmt.Fprintln(w, "  独立启动的 IDE · 未验证。请在目标环境运行 dev-workflows doctor --check-command。")
+}
+
+func printPathAction(w io.Writer, action string, preview bool) {
+	if action == "" {
+		return
+	}
+	verb := "追加"
+	if action == "remove" {
+		verb = "移除"
+	}
+	state := "已"
+	if preview {
+		state = "确认后将"
+	}
+	fmt.Fprintf(w, "  %s在 Windows 用户 PATH 中%s ~/.dev-workflows/bin。保留原顺序和系统 PATH，新启动的应用需重新获取环境。\n", state, verb)
 }

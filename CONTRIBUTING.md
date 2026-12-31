@@ -49,7 +49,8 @@ python3 -B scripts/verify-clients.py
 - Go 的并发或写入逻辑有改动时，在支持竞态检测的系统上运行 `go test -race ./...`，需要本机 C 编译器。
 - 改动技能的内容或分包时，同步维护 [catalog.json](skills/catalog.json)、[选择样本](tests/routing.json)和[行为样本](tests/behavior.json)。用独立新会话复验有代表性的请求，记录实际加载的技能和工具调用。
 - 原生客户端验证需要显式指定本机 CLI 路径。`scripts/verify-guidance.py` 在本地回环接口检查约定是否加载，详见[验收记录](docs/acceptance.md)。
-- 升级测试 `python3 -B scripts/verify-lifecycle.py` 需要先在 `dist/0.1.0`、`dist/0.1.1`、`dist/0.1.2`、`dist/0.1.3` 和 `dist/0.1.4` 准备本机平台的原始试点 ZIP 和校验文件。这些旧包不随源码提供。缺少旧包时请注明未验证范围。
+- macOS 可选运行 `python3 -B scripts/verify-vscode.py --app "/Applications/Visual Studio Code.app/Contents/MacOS/Code"`。它从已校验的本机 ZIP 安装，依次打开四个隔离的测试窗口，分别检查继承临时 PATH、已有 `~/.local/bin`、已有 `~/bin` 和独立启动且找不到命令的场景。每次使用独立数据、扩展目录和空项目，验证后卸载并退出测试实例。
+- 升级测试 `python3 -B scripts/verify-lifecycle.py` 需要先在 `dist/0.1.0`、`dist/0.1.1`、`dist/0.1.2`、`dist/0.1.3`、`dist/0.1.4` 和 `dist/0.1.5` 准备本机平台的原始试点 ZIP 和校验文件。这些旧包不随源码提供。缺少旧包时请注明未验证范围。
 
 ## 提交改动
 
@@ -57,7 +58,7 @@ python3 -B scripts/verify-clients.py
 
 ## 构建分发包
 
-先准备依赖和包含许可文件的 Go 工具链，再运行 `python3 -B scripts/build-release.py`。脚本使用本机工具链，离线执行 Go 测试、`go vet` 和 Python 回归，生成 `dist/<版本>/` 下六个 ZIP 与 `SHA256SUMS`。ZIP 包含独立程序、指南、清单、项目许可证以及 Go 和 YAML 依赖的许可声明。脚本只生成本地文件。
+先准备依赖和包含许可文件的 Go 工具链，再运行 `python3 -B scripts/build-release.py`。脚本使用本机工具链，离线执行 Go 测试、`go vet` 和 Python 回归，生成 `dist/<版本>/` 下六个 ZIP 与 `SHA256SUMS`。每个 ZIP 使用与包同名的顶层文件夹，包含独立程序、指南、清单、项目许可证以及 Go 和 YAML 依赖的许可声明。脚本只生成本地文件。
 
 `scripts/release_assets.py` 统一维护仓库地址和平台清单，从 `skills/catalog.json` 读取版本号。构建会检查当前文档链接和归档内容。macOS 和 Linux 包包含 Zsh、Bash 安装入口，Windows 包包含 PowerShell 脚本，macOS 包另有 Finder 启动脚本，各平台均附带工单练习。构建后运行 `python3 -B scripts/verify-release.py` 可离线复核六个 ZIP、实际架构、文件清单、权限、文档和 SHA-256。运行 `python3 -B scripts/verify-setup.py` 会从本机平台 ZIP 在临时用户目录演练向导、取消、安装、已有设置保护、当前终端与新终端的命令查找、同名冲突保护与卸载。**发布完成后**再运行 `python3 -B scripts/verify-release.py --online`，匿名访问标签页并比对七个公开文件，脚本不会上传内容。
 

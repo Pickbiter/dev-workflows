@@ -30,6 +30,8 @@ type step struct {
 }
 
 type batch struct {
+	oldManager       string
+	pathEdit         *pathEdit
 	profiles         Profiles
 	releasing        map[string]bool
 	root             *os.Root
@@ -165,6 +167,11 @@ func (p *Plan) addSkills() error {
 
 func (p Plan) verify() error {
 	b := p.batch
+	if !b.recovering {
+		if err := b.checkTargets(false); err != nil {
+			return err
+		}
+	}
 	if err := b.check(); err != nil {
 		return err
 	}

@@ -7,7 +7,7 @@ import (
 )
 
 func TestPreviousManagerMustMatchThisPlatform(t *testing.T) {
-	for version, raw := range map[string][]byte{"0.1.3": managerPins013, "0.1.4": managerPins014} {
+	for version, raw := range map[string][]byte{"0.1.3": managerPins013, "0.1.4": managerPins014, "0.1.5": managerPins015} {
 		var platforms map[string][]string
 		if err := json.Unmarshal(raw, &platforms); err != nil || len(platforms) != 6 {
 			t.Fatal(version, err)

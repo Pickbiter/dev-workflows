@@ -26,7 +26,7 @@ def go_license(goroot):
 
 
 def add_file(archive, name, content, mode):
-    entry = ZipInfo(name)
+    entry = ZipInfo(f"{Path(archive.filename).stem}/{name}")
     entry.create_system = 3
     entry.external_attr = (0o100000 | mode) << 16
     archive.writestr(entry, content, compress_type=ZIP_DEFLATED, compresslevel=9)
@@ -71,7 +71,7 @@ def main():
                 for entry, content in documents.items():
                     add_file(archive, entry, content, 0o644)
             with ZipFile(output) as archive:
-                if archive.testzip() is not None or archive.read(name) != exe.read_bytes():
+                if archive.testzip() is not None or archive.read(f"{output.stem}/{name}") != exe.read_bytes():
                     raise RuntimeError(f"Invalid archive {output.name}")
             checksums.append(f"{sha256(output.read_bytes()).hexdigest()}  {output.name}\n")
             print(output.name)

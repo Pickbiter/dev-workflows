@@ -22,6 +22,7 @@ func validateDirs(c skills.Catalog, dirs []string, profiles Profiles) error {
 	add := func(name string) { parents(name, func(d string) { valid[d] = true }) }
 	add(managerPath())
 	add(activation().name)
+	add(sessionBin().name)
 	for _, file := range commandFiles() {
 		add(file.name)
 	}
@@ -82,8 +83,11 @@ func (b *batch) directories(c skills.Catalog, reg inventory, s *state, keep bool
 		mark(managerPath())
 		if s.Session {
 			mark(activation().name)
+			if s.Version >= "0.1.6" {
+				mark(sessionBin().name)
+			}
 		}
-		if entry, ok := commandFiles()[s.CommandMode]; ok {
+		if entry, ok := storedEntries(s.Version)[s.CommandMode]; ok {
 			mark(entry.name)
 		}
 		mark(statePath)

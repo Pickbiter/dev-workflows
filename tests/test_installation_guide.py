@@ -36,6 +36,21 @@ class InstallationGuide(unittest.TestCase):
                                  "dev-workflows version", "dev-workflows doctor"):
                         self.assertEqual(blocks.count(line), 1, line)
 
+    def test_process_lookup_and_opt_in_modes(self):
+        for path in (ROOT / "README.md", ROOT / "README.en.md", GUIDE, ROOT / "docs/usage.md"):
+            with self.subTest(file=path.name):
+                text = path.read_text("utf-8")
+                self.assertIn("dev-workflows doctor --check-command", [s for _, s in BLOCK.findall(text)])
+                for part in ("IDE", "PATH", ".dev-workflows/"):
+                    self.assertIn(part, text)
+        guide = GUIDE.read_text("utf-8")
+        self.assertIn(f"dev-workflows-{VERSION}-darwin-arm64/", guide)
+        cli = (ROOT / "docs/cli.md").read_text("utf-8")
+        for mode in ("auto", "off", "zsh", "bash", "pwsh", "powershell", "user-path",
+                     "tools-bin", "scripts-bin", "commands", "environment"):
+            self.assertIn(f"`c {mode}`", guide)
+            self.assertIn(f"`{mode}`", cli)
+
     def test_each_target_has_one_automatic_checksum(self):
         commands = [cmd for _, cmd in BLOCK.findall(GUIDE.read_text("utf-8")) if "SHA256SUMS" in cmd]
         self.assertEqual(len(commands), 6)

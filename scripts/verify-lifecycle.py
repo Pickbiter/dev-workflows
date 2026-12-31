@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the real offline 0.1.0–0.1.4 releases in disposable profiles."""
+"""Exercise the real offline 0.1.0–0.1.5 releases in disposable profiles."""
 
 import argparse
 from hashlib import sha256
@@ -47,7 +47,7 @@ def verify(binary, dist, version, target):
     with tempfile.TemporaryDirectory(prefix="workflows-old-") as td:
         base = Path(td).resolve()
         old = unpack(base, dist, version, target)
-        if version in ("0.1.3", "0.1.4"):
+        if version in ("0.1.3", "0.1.4", "0.1.5"):
             pins = json.loads((ROOT / f"internal/install/managers{version.replace('.', '')}.json").read_bytes())
             check(sha256(old.read_bytes()).hexdigest() == pins[target][0], "unrecognized previous release")
         project, home = base / "empty-project", base / "profile with spaces"
@@ -83,14 +83,14 @@ def verify(binary, dist, version, target):
         check(diagnosis["status"] == "outdated", "old version misdiagnosed")
         before = diagnosis["plan"]
         check({e["receiptVersion"] for e in before["entries"]} == {version}, "wrong old receipts")
-        check(len(before["entries"]) == 15 and before["manager"]["status"] == ("installed" if version in ("0.1.3", "0.1.4") else "absent"), "incomplete old installation")
+        check(len(before["entries"]) == 15 and before["manager"]["status"] == ("installed" if version in ("0.1.3", "0.1.4", "0.1.5") else "absent"), "incomplete old installation")
         args = ["update", "--version", VERSION, "--guidance", "auto"]
         preview = run(*args, "--dry-run")["plan"]
         check(tree(home) == baseline, "dry-run changed profile")
         plan = run(*args)["plan"]
         check(plan["changes"] == preview["changes"] and plan["checkpoint"] == "save", "plan drift")
-        check(plan["updatedFiles"] == {"0.1.2": 15, "0.1.3": 18, "0.1.4": 18}.get(version, 51), f"unexpected replacements {plan['updatedFiles']}")
-        check(plan["newFiles"] == {"0.1.0": 13, "0.1.3": 2, "0.1.4": 2}.get(version, 8), f"unexpected additions {plan['newFiles']}")
+        check(plan["updatedFiles"] == {"0.1.2": 15, "0.1.3": 18, "0.1.4": 18, "0.1.5": 19}.get(version, 51), f"unexpected replacements {plan['updatedFiles']}")
+        check(plan["newFiles"] == {"0.1.0": 14, "0.1.3": 3, "0.1.4": 3, "0.1.5": 2}.get(version, 9), f"unexpected additions {plan['newFiles']}")
         manager = home / plan["manager"]["path"]
         check(manager.read_bytes() == binary.read_bytes(), "manager mismatch")
         report = run("doctor", program=manager)
@@ -119,10 +119,10 @@ def verify(binary, dist, version, target):
         run("rollback")
         check(tree(home) == baseline, f"{version} rollback differs in modes, files or directories")
         run("doctor", program=old)
-        if version in ("0.1.3", "0.1.4"):
+        if version in ("0.1.3", "0.1.4", "0.1.5"):
             check(run("version", program=manager)["version"] == version, "manager rollback")
         # Legacy users opt in explicitly. Test that a default update omits rules.
-        if version in ("0.1.3", "0.1.4"):
+        if version in ("0.1.3", "0.1.4", "0.1.5"):
             # A scoped manager migration must not rewrite Cursor's independent plugin.
             plugin = home / ".cursor/plugins/local/dev-workflows-guidance"
             old_plugin = tree(plugin)
@@ -133,13 +133,13 @@ def verify(binary, dist, version, target):
             check(tree(home) == baseline, "partial migration rollback mismatch")
         run("update")
         plain = run("doctor", program=manager)["plan"]
-        check(all(g["status"] == ("installed" if version in ("0.1.3", "0.1.4") else "off") for g in plain["guidance"]),
+        check(all(g["status"] == ("installed" if version in ("0.1.3", "0.1.4", "0.1.5") else "off") for g in plain["guidance"]),
               "old guidance preference changed")
         run("uninstall", program=manager if os.name != "nt" else binary)
         left = tree(home)
         check(all(left.get(k) == v for k, v in original.items()), "original files changed")
         check({k for k, (_, digest) in left.items() if digest} == set(fixtures), "managed files remain")
-        if version == "0.1.4":
+        if version in ("0.1.4", "0.1.5"):
             # A user who opted out in 0.1.4 should not receive a new shell
             # entry just because the activation script was introduced.
             run("install", "--manager-only", "--command-mode", "off", program=old)
@@ -152,6 +152,50 @@ def verify(binary, dist, version, target):
             check(tree(home) == disabled, "disabled command rollback mismatch")
             run("uninstall", program=old)
             check(tree(home) == left, "disabled command cleanup mismatch")
+        if version == "0.1.5":
+            # Migrate only the old generated loader. A personal edit must
+            # block both the migration and the reverse transaction.
+            shell = "pwsh" if os.name == "nt" else "bash"
+            startup = home / ("Documents/PowerShell/Microsoft.PowerShell_profile.ps1" if os.name == "nt" else ".bashrc")
+            run("install", "--manager-only", "--command-mode", shell, program=old)
+            previous = tree(home)
+            old_startup = startup.read_bytes()
+            startup.write_bytes(old_startup + b"# personal\n")
+            changed = tree(home)
+            run("update", code=1)
+            check(tree(home) == changed, "edited profile changed on migration")
+            startup.write_bytes(old_startup)
+            run("update")
+            check(b"--startup" in startup.read_bytes() and b"function " not in startup.read_bytes(),
+                  "loader does not use shared guard")
+            run("doctor", "--check-command", program=manager)
+            current = startup.read_bytes()
+            startup.write_bytes(current + b"# personal\n")
+            changed = tree(home)
+            run("rollback", code=1)
+            check(tree(home) == changed, "edited profile changed on rollback")
+            startup.write_bytes(current)
+            run("rollback")
+            check(tree(home) == previous, "legacy profile bytes or permissions changed")
+            run("uninstall", program=old)
+            check(tree(home) == left, "legacy profile left files")
+
+            custom = home / "profiles" / "work"
+            for key, directory in [("CODEX_HOME", "codex"), ("CLAUDE_CONFIG_DIR", "claude")]:
+                (custom / directory).mkdir(mode=0o700, parents=True)
+                env[key] = str(custom / directory)
+            original = tree(home)
+            run("install", "--tool", "codex", "--tool", "claude-code", "--profile-mode", "custom",
+                "--pack", "all", program=old)
+            baseline = tree(home)
+            run("doctor")
+            run("update")
+            check(run("doctor")["plan"]["profiles"]["claude-code"] == "profiles/work/claude", "custom profile lost")
+            run("rollback")
+            check(tree(home) == baseline, "custom profile rollback mismatch")
+            run("update")
+            run("uninstall")
+            check(tree(home) == original, "custom profiles changed")
         check(not list(project.iterdir()), "project directory changed")
         print(f"PASS · {target} · {version} → {VERSION} · rollback · update · uninstall", flush=True)
 
@@ -164,7 +208,7 @@ def main():
     arch = {"aarch64": "arm64", "x86_64": "amd64"}.get(machine, machine)
     parser.add_argument("--target", default=f"{platform.system().lower()}-{arch}")
     args = parser.parse_args()
-    for version in ("0.1.0", "0.1.1", "0.1.2", "0.1.3", "0.1.4"):
+    for version in ("0.1.0", "0.1.1", "0.1.2", "0.1.3", "0.1.4", "0.1.5"):
         verify(args.binary.resolve(strict=True), args.dist.resolve(strict=True), version, args.target)
 
 

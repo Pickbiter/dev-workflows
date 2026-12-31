@@ -90,17 +90,19 @@ def check_archive(path, system, arch, root=ROOT):
         sources[LAUNCHER] = "scripts/macos-setup.command"
         programs.add(LAUNCHER)
     with ZipFile(path) as archive:
-        names = archive.namelist()
+        prefix = Path(filename(system, arch)).stem + "/"
+        require(all(name.startswith(prefix) for name in archive.namelist()), f"{path.name} top-level directory")
+        names = [name.removeprefix(prefix) for name in archive.namelist()]
         require(len(set(names)) == len(names) and set(names) == set(sources) | NOTICES | {exe},
                 f"{path.name} unexpected, duplicate or missing entries")
         for entry in archive.infolist():
-            expected = 0o100755 if entry.filename in programs else 0o100644
+            expected = 0o100755 if entry.filename.removeprefix(prefix) in programs else 0o100644
             require(entry.external_attr >> 16 == expected, f"{path.name} permissions for {entry.filename}")
         for name, source in sources.items():
-            require(archive.read(name) == (root / source).read_bytes(), f"{path.name} stale {name}")
+            require(archive.read(prefix + name) == (root / source).read_bytes(), f"{path.name} stale {name}")
         for name in NOTICES:
-            require(archive.read(name).strip(), f"{path.name} empty {name}")
-        check_binary(archive.read(exe), system, arch)
+            require(archive.read(prefix + name).strip(), f"{path.name} empty {name}")
+        check_binary(archive.read(prefix + exe), system, arch)
 
 
 def verify(directory):

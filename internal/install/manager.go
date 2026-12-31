@@ -38,17 +38,28 @@ var managerPins014 []byte
 //go:embed managers015.json
 var managerPins015 []byte
 
+//go:embed managers016.json
+var managerPins016 []byte
+
 func previousManager(hash string) bool {
-	return pinnedManager("0.1.3", hash) || pinnedManager("0.1.4", hash) || pinnedManager("0.1.5", hash)
+	return pinnedManager("0.1.3", hash) || pinnedManager("0.1.4", hash) || pinnedManager("0.1.5", hash) || pinnedManager("0.1.6", hash)
 }
 
 func pinnedManager(version, hash string) bool {
-	data := map[string][]byte{"0.1.3": managerPins013, "0.1.4": managerPins014, "0.1.5": managerPins015}[version]
+	data := map[string][]byte{"0.1.3": managerPins013, "0.1.4": managerPins014, "0.1.5": managerPins015, "0.1.6": managerPins016}[version]
 	var pins map[string][]string
 	return json.Unmarshal(data, &pins) == nil && slices.Contains(pins[runtime.GOOS+"-"+runtime.GOARCH], hash)
 }
 
+type CommandEntry struct {
+	Mode   string `json:"mode"`
+	Path   string `json:"path,omitempty"`
+	Action string `json:"action,omitempty"`
+}
+
 type Manager struct {
+	Entries     []CommandEntry     `json:"entries,omitempty"`
+	Notices     []string           `json:"notices,omitempty"`
 	Path        string             `json:"path"`
 	Status      string             `json:"status"`
 	Version     string             `json:"version,omitempty"`
@@ -77,6 +88,7 @@ type state struct {
 	Session       bool       `json:"session,omitempty"`
 	Profiles      Profiles   `json:"profiles,omitempty"`
 	UserPath      *pathProof `json:"userPath,omitempty"`
+	ExtraModes    []string   `json:"additionalCommandModes,omitempty"`
 }
 
 type envelope struct {
@@ -101,7 +113,7 @@ func decode(raw []byte, v any) error {
 }
 
 func validStateVersion(c skills.Catalog, version string) bool {
-	return version == c.Version || (c.Version == "0.1.6" && (version == "0.1.3" || version == "0.1.4" || version == "0.1.5"))
+	return version == c.Version || (c.Version == "0.1.7" && (version == "0.1.3" || version == "0.1.4" || version == "0.1.5" || version == "0.1.6"))
 }
 
 func readState(c skills.Catalog, raw []byte) (state, error) {
@@ -118,7 +130,13 @@ func readState(c skills.Catalog, raw []byte) (state, error) {
 	if s.CommandMode != "" && (s.Version == "0.1.3" || !validStoredMode(s.Version, s.CommandMode)) {
 		return s, fmt.Errorf("未知的管理命令入口")
 	}
-	if (s.CommandMode == "user-path") != (s.UserPath != nil) || s.UserPath != nil && !s.UserPath.valid() {
+	for i, extra := range s.ExtraModes {
+		if s.Version != "0.1.7" || s.CommandMode == "" || s.CommandMode == "off" || extra == "off" || extra == s.CommandMode ||
+			!validStoredMode(s.Version, extra) || slices.Contains(s.ExtraModes[:i], extra) {
+			return s, fmt.Errorf("附加命令入口登记异常")
+		}
+	}
+	if slices.Contains(s.modes(), "user-path") != (s.UserPath != nil) || s.UserPath != nil && !s.UserPath.valid() {
 		return s, fmt.Errorf("未知的用户 PATH 登记")
 	}
 	if s.Session != (s.Version >= "0.1.5" && s.CommandMode != "off") {

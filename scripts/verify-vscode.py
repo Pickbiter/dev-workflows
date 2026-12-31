@@ -15,11 +15,12 @@ from zipfile import ZipFile
 from release_assets import ROOT, VERSION, filename, require, verify
 
 
-def run_editor(command, env, project):
+def run_editor(command, env, project, log):
     proc = subprocess.Popen(command, env=env, cwd=project, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                            stdout=subprocess.DEVNULL, stderr=log, start_new_session=True)
     try:
-        require(proc.wait(70) == 0, "extension test did not exit successfully")
+        code = proc.wait(70)
+        require(code == 0, f"{env['DW_MODE']} · VS Code exited with {code}")
     except BaseException:
         if proc.poll() is None:
             os.killpg(proc.pid, signal.SIGTERM)
@@ -88,9 +89,24 @@ def check_mode(app, package, mode, base):
             command = ["/bin/zsh", "-df", "-c",
                        'source "$DW_PACKAGE/setup.zsh" --tool codex --yes || exit 5; exec "$@"',
                        "dev-workflows-test", *command]
+        elif mode == "recommended":
+            subprocess.run([package / "dev-workflows", "setup", "--tool", "codex"], cwd=project,
+                           env=env, input=b"y\n", timeout=30, check=True, stdout=subprocess.DEVNULL)
+            require((home / ".zshrc").is_file(), "missing fresh Zsh startup file")
         else:
             manage("setup", "--tool", "codex")
-        run_editor(command, env, project)
+            if mode == "exec":
+                command = [home / ".local/bin/dev-workflows", "exec", "--", *command]
+            elif mode == "bin":
+                manage("setup", "--tool", "codex", "--command-mode", "bash")
+                require((home / "bin/dev-workflows").is_file(), "Bash replaced the IDE launcher")
+        with (base / "editor.log").open("w+b") as log:
+            try:
+                run_editor(command, env, project, log)
+            except Exception:
+                log.seek(0)
+                print(log.read()[-1800:].decode(errors="replace"))
+                raise
         record = json.loads(result.read_bytes())
         if mode == "negative":
             require(record["error"] == "ENOENT", "independent IDE unexpectedly resolved command")
@@ -114,13 +130,15 @@ def main():
     arch = {"arm64": "arm64", "x86_64": "amd64"}[platform.machine()]
     verify(args.directory)
     archive = args.directory / filename("darwin", arch)
-    with tempfile.TemporaryDirectory(prefix="dw-vsc-") as td:
+    # macOS has a short Unix socket path limit. A nested TMPDIR plus the
+    # editor's per-instance data path can exceed it before any test runs.
+    with tempfile.TemporaryDirectory(prefix="dw-vsc-", dir="/private/tmp") as td:
         root = Path(td).resolve()
         with ZipFile(archive) as z:
             z.extractall(root)
         package = root / archive.stem
         (package / "dev-workflows").chmod(0o700)
-        for mode in ("session", "primary", "bin", "negative"):
+        for mode in ("recommended", "session", "primary", "bin", "exec", "negative"):
             base = root / mode
             base.mkdir()
             check_mode(app, package, mode, base)

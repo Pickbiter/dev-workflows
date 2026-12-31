@@ -144,7 +144,7 @@ func TestManagerAndDefaultGuidanceRoundTrip(t *testing.T) {
 		t.Fatal("version list missing")
 	}
 	current := tree(t, home)
-	for _, cmd := range [][]string{{"update", "--version", "0.1.6"}, {"uninstall", "--dry-run"}, args, {"doctor"}} {
+	for _, cmd := range [][]string{{"update", "--version", "0.1.7"}, {"uninstall", "--dry-run"}, args, {"doctor"}} {
 		query(t, 0, cmd...)
 		sameTree(t, home, current)
 	}

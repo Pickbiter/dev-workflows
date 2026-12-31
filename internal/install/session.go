@@ -2,9 +2,11 @@ package install
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -18,6 +20,28 @@ var unixSession []byte
 
 //go:embed activate.ps1
 var windowsSession []byte
+
+// Keep the original bytes when checking, upgrading or restoring a 0.1.6 installation.
+//
+//go:embed legacy016/activate.sh
+var unix016 []byte
+
+//go:embed legacy016/activate.ps1
+var windows016 []byte
+
+func activationFor(version string) file {
+	switch version {
+	case "0.1.5":
+		return oldActivation()
+	case "0.1.6":
+		if runtime.GOOS == "windows" {
+			return file{baseDir + "/shell/activate.ps1", windows016}
+		}
+		return file{baseDir + "/shell/activate.sh", unix016}
+	default:
+		return activation()
+	}
+}
 
 func activation() file {
 	if runtime.GOOS == "windows" {
@@ -54,7 +78,7 @@ func isNativeEntry(name string) bool {
 
 func trustedLauncher(hash string) bool {
 	exe, err := executable()
-	return err == nil && digest(exe) == hash
+	return pinnedManager("0.1.6", hash) || (err == nil && digest(exe) == hash)
 }
 
 // Keep path separators and expansions out of a single PATH element.
@@ -110,13 +134,7 @@ func (p *Plan) session(s *state, keep bool) error {
 	if b.command == "update" {
 		newVersion = p.catalog.Version
 	}
-	before, after := activation(), activation()
-	if oldVersion == "0.1.5" {
-		before = oldActivation()
-	}
-	if newVersion == "0.1.5" {
-		after = oldActivation()
-	}
+	before, after := activationFor(oldVersion), activationFor(newVersion)
 	if want {
 		m.Activation = after.name
 	}
@@ -187,10 +205,10 @@ func (p Plan) CheckExecutable(home *os.Root, name string) error {
 	if p.batch == nil || p.batch.root != home || p.Manager == nil || name == "" || name != p.Manager.Resolved || p.Conflicts != 0 || p.batch.command != "doctor" {
 		return fmt.Errorf("命令未通过安装复核")
 	}
-	exe, err := executable()
-	if err != nil || digest(exe) != p.batch.oldManager || matches(home, managerPath(), exe) != nil {
-		return fmt.Errorf("当前程序与已安装管理器不同，请从已安装的管理器执行检查")
+	if err := p.verifyManager(home); err != nil {
+		return err
 	}
+	var err error
 	if name == managerPath() {
 		return nil
 	}
@@ -198,11 +216,59 @@ func (p Plan) CheckExecutable(home *os.Root, name string) error {
 		_, err = verifyEntry(home, sessionBin(), 0700, p.batch.oldManager)
 		return err
 	}
-	if f, ok := commandFiles()[p.Manager.Mode]; ok && binMode(p.Manager.Mode) && name == f.name {
-		_, err = verifyEntry(home, f, 0700, p.batch.oldManager)
-		return err
+	for _, entry := range p.Manager.Entries {
+		if entry.Path == name && binMode(entry.Mode) {
+			_, err = verifyEntry(home, commandFiles()[entry.Mode], 0700, p.batch.oldManager)
+			return err
+		}
 	}
 	return fmt.Errorf("无法确认转发入口来源，未调用")
+}
+
+func (p Plan) verifyManager(home *os.Root) error {
+	exe, err := executable()
+	if err != nil || digest(exe) != p.batch.oldManager || matches(home, managerPath(), exe) != nil {
+		return fmt.Errorf("当前程序与已安装管理器不同，请从已安装的管理器执行检查")
+	}
+	return nil
+}
+
+// ChildEntry returns an actual registered file, never a shell alias. It
+// does not edit the parent process. If lookup is missing, only the private
+// one-file directory is eligible for a child-only PATH extension.
+func (p Plan) ChildEntry(home *os.Root) (string, bool, error) {
+	if p.batch == nil || p.batch.root != home || p.batch.command != "doctor" || p.Conflicts != 0 ||
+		p.Manager == nil || p.Manager.Status != "installed" || p.Manager.Version != p.catalog.Version {
+		return "", false, fmt.Errorf("安装状态未通过检查，请先运行 doctor")
+	}
+	if p.Manager.Shadowed {
+		return "", false, fmt.Errorf("已有同名命令，未启动程序或改变 PATH")
+	}
+	if path := p.Manager.Resolved; path != "" {
+		if err := p.CheckExecutable(home, path); err != nil {
+			return "", false, err
+		}
+		return filepath.Join(home.Name(), path), false, nil
+	}
+	if p.Manager.Activation == "" {
+		return "", false, fmt.Errorf("未启用附加入口，无法临时追加 PATH")
+	}
+	if err := safeEnvironmentPath(home.Name()); err != nil {
+		return "", false, err
+	}
+	if err := checkSessionDir(home); err != nil {
+		return "", false, err
+	}
+	if _, err := verifyEntry(home, sessionBin(), 0700, p.batch.oldManager); err != nil {
+		return "", false, err
+	}
+	if _, err := LookCommand(); !errors.Is(err, exec.ErrNotFound) {
+		return "", false, fmt.Errorf("PATH 查找结果有变化，未启动程序")
+	}
+	if err := p.verifyManager(home); err != nil {
+		return "", false, err
+	}
+	return filepath.Join(home.Name(), sessionBin().name), true, nil
 }
 
 // Windows needs a PE file for process launches which do not run cmd.exe.
@@ -242,7 +308,13 @@ func NativeTarget() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if (name != sessionBin().name || !s.Session) && commandFiles()[s.CommandMode].name != name {
+	registered := name == sessionBin().name && s.Session
+	for _, mode := range s.modes() {
+		if binMode(mode) && storedEntries(s.Version)[mode].name == name {
+			registered = true
+		}
+	}
+	if !registered {
 		return "", nil
 	}
 	data, err := executable()

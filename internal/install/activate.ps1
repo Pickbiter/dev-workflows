@@ -18,17 +18,12 @@
             $manager, $file, (Join-Path $HOME 'bin\dev-workflows.exe'),
             (Join-Path $HOME 'tools\bin\dev-workflows.exe'), (Join-Path $HOME 'scripts\bin\dev-workflows.exe'),
             (Join-Path $HOME 'commands\dev-workflows.exe'))) {
-            # Setup already verified its selected entry. Direct activation
-            # must not mistake an unrelated file in a candidate for ours.
-            $registered = $Mode -eq '--after-setup'
-            if (!$registered) {
-                $PSNativeCommandUseErrorActionPreference = $false
-                $json = & $manager doctor --check-command --json 2>$null
-                if ($LASTEXITCODE -eq 0) {
-                    $report = $json | ConvertFrom-Json
-                    $registered = $report.commandAccess.childProcess -eq 'passed' -and
-                        $cmd.Path -eq (Join-Path $HOME $report.commandAccess.path)
-                }
+            $PSNativeCommandUseErrorActionPreference = $false
+            $json = & $manager doctor --check-command --shell-path $cmd.Path --json 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                $report = $json | ConvertFrom-Json
+                $registered = $report.commandAccess.childProcess -eq 'passed' -and
+                    $cmd.Path -eq (Join-Path $HOME $report.commandAccess.path)
             }
         }
         if ($cmd.CommandType -eq 'Function' -and $state -and
@@ -82,8 +77,10 @@
         After = $env:PATH
     }
     if (!$quiet) {
-        if ($env:PATH -ceq $before) { Write-Host 'Enabled in this terminal only. Child process PATH is unchanged.' }
-        else { Write-Host 'Enabled in this terminal and its child processes. Run dev-workflows doctor --check-command' }
+        $PSNativeCommandUseErrorActionPreference = $false
+        & $manager doctor --check-command *> $null
+        if ($LASTEXITCODE -eq 0) { Write-Host 'Enabled in this terminal. Child process check passed.' }
+        else { Write-Warning 'Child process check failed. Run dev-workflows doctor --check-command.' }
         Write-Host 'In a separate terminal, if needed, run . "$HOME\.dev-workflows\shell\activate.ps1"'
     }
 } $(if ($args.Count) { $args[0] })

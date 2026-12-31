@@ -41,7 +41,7 @@ func inspectAccess(p install.Plan) *commandAccess {
 
 // Probe only after the regular doctor has verified the state, files, modes
 // and release. Never execute a stranger's program to find out who owns it.
-func (r *result) checkCommand(home *os.Root) error {
+func (r *result) checkCommand(home *os.Root, shellPath string) error {
 	a := r.Access
 	if a.Lookup == "missing" && r.Status == "installed" {
 		return fmt.Errorf("安装文件已通过检查，但当前进程的 PATH 未找到命令。可继续使用完整路径，或在目标环境启用命令后重试，无需重装")
@@ -53,6 +53,10 @@ func (r *result) checkCommand(home *os.Root) error {
 	cmdPath, err := install.LookCommand()
 	if err != nil || !filepath.IsAbs(cmdPath) || !install.SameCommandPath(cmdPath, filepath.Join(home.Name(), a.Path)) {
 		return fmt.Errorf("实际命令路径无法与登记一致，未启动子进程")
+	}
+	if shellPath != "" && (!filepath.IsAbs(shellPath) || !install.SameCommandPath(shellPath, cmdPath)) {
+		a.Child = "not-run"
+		return fmt.Errorf("当前终端解析的入口与 PATH 不一致，未运行该命令")
 	}
 	if err := r.Plan.CheckExecutable(home, a.Path); err != nil {
 		return err

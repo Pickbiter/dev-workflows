@@ -2,14 +2,14 @@
 
 Bring 12 development skills to Codex, Claude Code and Cursor. Install once for your user account, then use the skills across repositories. Start with an idea, design an interaction, review a patch, or go straight from an approved ticket and UI design to implementation and local tests.
 
-[中文](README.md) · [Download v0.1.6](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.6) · [MIT](LICENSE)
+[中文](README.md) · [Download v0.1.7](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.7) · [MIT](LICENSE)
 
 The CLI output, skill instructions, menus and detailed guides are primarily in Chinese. You can request an English response in your prompt.
 
 ## Install
 
-1. Download a ZIP from the [release assets](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.6) for `darwin` (macOS), `windows` or `linux`. Choose `arm64` for Apple silicon or another ARM64 system, and `amd64` for x86-64. The release includes a standalone executable. The source archives require a build.
-2. Save the matching [SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.6/SHA256SUMS) beside the ZIP. Use the [single checksum command for your platform and architecture](docs/quickstart.md#下载和校验). Extract the whole ZIP only after `OK`. These builds are unsigned and have no notarization.
+1. Download a ZIP from the [release assets](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.7) for `darwin` (macOS), `windows` or `linux`. Choose `arm64` for Apple silicon or another ARM64 system, and `amd64` for x86-64. The release includes a standalone executable. The source archives require a build.
+2. Save the matching [SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.7/SHA256SUMS) beside the ZIP. Use the [single checksum command for your platform and architecture](docs/quickstart.md#下载和校验). Extract the whole ZIP only after `OK`. These builds are unsigned and have no notarization.
 3. Open the versioned folder bearing the ZIP name, then open a terminal beside the executable and setup scripts. Run **one** of these commands to install and enable the manager in the current shell.
 
 **Zsh**
@@ -54,9 +54,15 @@ Running `doctor` by absolute path checks the installation. If the command direct
 dev-workflows doctor --check-command
 ```
 
-An existing PATH entry for `~/.local/bin` or a private `~/bin` lets other processes with that same entry find the command. Otherwise the sourced installer appends `~/.dev-workflows/bin` to the current shell’s PATH. Child processes inherit it. An IDE launched separately may need a full restart from that shell or the absolute path to the manager.
+The first interactive setup previews **Recommended** (`c 1`). It reuses `~/.local/bin` or a safe `~/bin` on PATH first. If needed, it offers missing login and interactive startup files, a Linux user service entry or a Windows user PATH addition. Review before pressing `y`. Choose `c 2` for a temporary session or `c 3` for just the manager and skills. Existing startup files and commands stay intact. Upgrades keep registered choices. Scripted `setup --yes` uses the conservative `auto` policy unless you specify `--command-mode recommended`.
 
-The default leaves persistent PATH and existing profiles untouched. Type `c` in the wizard to review opt-in choices. If a profile exists, use `c auto` to continue. In a separate terminal, run `source "$HOME/.dev-workflows/shell/activate.sh"` in Bash or Zsh, or `. "$HOME\.dev-workflows\shell\activate.ps1"` in PowerShell. If another command already has the name, use `"$HOME/.local/bin/dev-workflows" doctor` or `& "$HOME\.local\bin\dev-workflows.exe" doctor`. Skills work independently of PATH.
+A terminal can pass `~/.dev-workflows/bin` to its children. An unrelated task may have a separate PATH. Test a fresh terminal and a real IDE process task. If a task lacks the command directory, launch the script with a child-only PATH. For example, on macOS or Linux run the following check.
+
+```sh
+"$HOME/.local/bin/dev-workflows" exec -- /bin/sh -c 'dev-workflows doctor --check-command'
+```
+
+You can also launch a trusted program directly with `exec --` followed by its executable and arguments. On Windows use `& "$HOME\.local\bin\dev-workflows.exe" exec --` followed by the program. Fully exit any running IDE first. For a conflicting name use the absolute path to the manager. Skills work independently of PATH.
 
 ## Try a skill
 
@@ -76,10 +82,10 @@ Try `design-interactions` for an app's offline retry flow, `implement-feature` f
 
 ## Manage an installation
 
-For upgrades from 0.1.0 through 0.1.5, use the **newly extracted executable**. Review the preview, then run it again without `--dry-run` to apply.
+For upgrades from 0.1.0 through 0.1.6, use the **newly extracted executable**. Review the preview, then run it again without `--dry-run` to apply.
 
 ```sh
-./dev-workflows update --version 0.1.6 --dry-run
+./dev-workflows update --version 0.1.7 --dry-run
 ```
 
 Other previews include `./dev-workflows optimize --dry-run`, `./dev-workflows rollback --dry-run`, `./dev-workflows recover --dry-run` and `./dev-workflows uninstall --dry-run`. Terminal writes prompt for confirmation. `--yes` skips it. Noninteractive and JSON automation keep their previous behavior.

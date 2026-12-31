@@ -11,14 +11,15 @@ import (
 )
 
 type Request struct {
-	ProfileMode string
-	Command     string
-	Tools       []Tool
-	Packs       []string
-	Guidance    string
-	CodexHook   bool
-	ManagerOnly bool
-	CommandMode string
+	ProfileMode    string
+	Command        string
+	Tools          []Tool
+	Packs          []string
+	Guidance       string
+	CodexHook      bool
+	ManagerOnly    bool
+	CommandMode    string
+	RecommendFresh bool
 }
 
 // Prepare never creates a directory, acquires a lock, launches a client,
@@ -172,6 +173,9 @@ func (p *Plan) prepare(req Request) error {
 	// A legacy partial uninstall must not introduce a manager or profile.
 	managed := im != nil || req.Command == "install" || req.Command == "update"
 	p.conflict(p.manager(&s, keep && managed))
+	if req.RecommendFresh && req.CommandMode == "" && im == nil && req.Command == "install" {
+		req.CommandMode = "recommended"
+	}
 	p.conflict(p.commandEntry(&s, req.CommandMode, keep && managed, im == nil && managed))
 	p.conflict(p.session(&s, keep && managed))
 	if req.Command == "update" && s.Version != c.Version && s.Guidance[adapters.Cursor] == "local-plugin" && !slices.Contains(req.Tools, adapters.Cursor) {

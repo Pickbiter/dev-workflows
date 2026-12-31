@@ -46,10 +46,26 @@ class InstallationGuide(unittest.TestCase):
         guide = GUIDE.read_text("utf-8")
         self.assertIn(f"dev-workflows-{VERSION}-darwin-arm64/", guide)
         cli = (ROOT / "docs/cli.md").read_text("utf-8")
-        for mode in ("auto", "off", "zsh", "bash", "pwsh", "powershell", "user-path",
+        for mode in ("auto", "off", "recommended", "temporary", "zsh", "zsh-login", "bash", "bash-login",
+                     "pwsh", "powershell", "user-path",
                      "tools-bin", "scripts-bin", "commands", "environment"):
             self.assertIn(f"`c {mode}`", guide)
             self.assertIn(f"`{mode}`", cli)
+
+    def test_recommended_scoped_launch_and_legacy_upgrade(self):
+        for doc in ("README.md", "README.en.md", "docs/quickstart.md", "docs/usage.md"):
+            text = (ROOT / doc).read_text("utf-8")
+            for token in ("`c 1`", "`c 2`", "`c 3`", "exec --"):
+                self.assertIn(token, text, doc)
+        guide = GUIDE.read_text("utf-8")
+        self.assertIn("0.1.0 至 0.1.6", guide)
+        self.assertIn("`c zsh,bash`", guide)
+        self.assertIn("--command-mode recommended", guide)
+        self.assertIn("`.bash_login`", guide)
+        self.assertIn("`.profile`", guide)
+        usage = (ROOT / "docs/usage.md").read_text("utf-8")
+        self.assertIn('exec -- /bin/sh -c', usage)
+        self.assertIn("exec -- powershell.exe -NoProfile", usage)
 
     def test_each_target_has_one_automatic_checksum(self):
         commands = [cmd for _, cmd in BLOCK.findall(GUIDE.read_text("utf-8")) if "SHA256SUMS" in cmd]

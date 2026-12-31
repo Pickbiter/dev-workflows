@@ -2,7 +2,7 @@
 
 **把需求讨论、交互设计、开发、审查和测试带到 Codex、Claude Code 与 Cursor。** 一次用户级安装，跨项目使用。你可以只调用其中一项，也可以从团队已确认的 PRD、设计稿或接口契约直接开始开发。
 
-[下载 v0.1.6](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.6) · [安装与升级](docs/quickstart.md) · [使用示例](docs/usage.md) · [English](README.en.md) · [MIT](LICENSE)
+[下载 v0.1.7](https://github.com/Pickbiter/dev-workflows/releases/tag/v0.1.7) · [安装与升级](docs/quickstart.md) · [使用示例](docs/usage.md) · [English](README.en.md) · [MIT](LICENSE)
 
 ## 从你手上的材料开始
 
@@ -17,15 +17,15 @@
 
 ## 快速安装
 
-**1. 下载对应的 ZIP 和校验文件。** 按[系统和处理器选择一条校验命令](docs/quickstart.md#下载和校验)，用 [SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.6/SHA256SUMS) 自动比对，看到 `OK` 后完整解压。预编译包无需 Go 或 Python。
+**1. 下载对应的 ZIP 和校验文件。** 按[系统和处理器选择一条校验命令](docs/quickstart.md#下载和校验)，用 [SHA256SUMS](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.7/SHA256SUMS) 自动比对，看到 `OK` 后完整解压。预编译包无需 Go 或 Python。
 
 | 系统 | ARM64 | AMD64 / x86-64 |
 |---|---|---|
-| macOS | [Apple 芯片](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.6/dev-workflows-0.1.6-darwin-arm64.zip) | [Intel](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.6/dev-workflows-0.1.6-darwin-amd64.zip) |
-| Windows | [Arm](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.6/dev-workflows-0.1.6-windows-arm64.zip) | [Intel / AMD](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.6/dev-workflows-0.1.6-windows-amd64.zip) |
-| Linux | [ARM64](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.6/dev-workflows-0.1.6-linux-arm64.zip) | [x86-64](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.6/dev-workflows-0.1.6-linux-amd64.zip) |
+| macOS | [Apple 芯片](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.7/dev-workflows-0.1.7-darwin-arm64.zip) | [Intel](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.7/dev-workflows-0.1.7-darwin-amd64.zip) |
+| Windows | [Arm](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.7/dev-workflows-0.1.7-windows-arm64.zip) | [Intel / AMD](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.7/dev-workflows-0.1.7-windows-amd64.zip) |
+| Linux | [ARM64](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.7/dev-workflows-0.1.7-linux-arm64.zip) | [x86-64](https://github.com/Pickbiter/dev-workflows/releases/download/v0.1.7/dev-workflows-0.1.7-linux-amd64.zip) |
 
-**2. 进入与 ZIP 同名的文件夹，在能看到安装脚本的目录打开终端。** 只执行与你的终端匹配的那一条。已有 0.1.0 至 0.1.5 的用户请先看[升级步骤](docs/quickstart.md#升级已有安装)。
+**2. 进入与 ZIP 同名的文件夹，在能看到安装脚本的目录打开终端。** 只执行与你的终端匹配的那一条。已有 0.1.0 至 0.1.6 的用户请先看[升级步骤](docs/quickstart.md#升级已有安装)。
 
 **Zsh**（macOS 常用）
 
@@ -49,7 +49,9 @@ source ./setup.bash
 
 **3. 核对范围，输入 `y` 安装。** 默认勾选找到本地程序的客户端和全部 12 项技能。只有配置目录时需手动选。`t 1,3` 选择 Codex 和 Cursor，`t 2` 选择 Claude Code，`t all` 手动全选。`d` 看文件明细，直接回车取消。若有自定义配置目录，按提示选择 `l custom` 或 `l standard`。
 
-**4. 切换到任意目录验证。** 首行应显示 `dev-workflows 0.1.6`。
+首次安装时，查看「命令可用范围」及列出的文件。**推荐安装（`c 1`）** 会优先复用已有命令目录。缺少入口时，向导会预览可以新建的终端启动文件、Linux 用户服务配置或 Windows 用户 PATH 追加项。确认后才写入。只想临时试用选 `c 2`，只装技能和管理器选 `c 3`。
+
+**4. 切换到任意目录验证。** 首行应显示 `dev-workflows 0.1.7`。
 
 ```sh
 dev-workflows version
@@ -67,9 +69,9 @@ dev-workflows doctor
 dev-workflows doctor --check-command
 ```
 
-- 已有 `~/.local/bin` 或安全的 `~/bin` 在 PATH 中时，新终端和 IDE 只要使用相同目录就能直接运行。
-- 没有合适的目录时，上面的安装脚本会把 `~/.dev-workflows/bin` 临时追加到当前终端的 PATH。脚本和从这里启动的 IDE 可以继承。独立窗口请在向导输入 `c` 查看选项，或按[命令查找说明](docs/quickstart.md#管理器与命令查找)启用。
-- 默认不改永久 PATH，不改已有启动文件。已有同名命令时，请用安装结果给出的完整路径。**使用技能不依赖终端命令。** 发行包未经开发者证书签名或公证，系统拦截时请遵循设备策略。
+- **新终端** 请另开窗口验证。已有 `~/.local/bin` 或安全的 `~/bin` 在 PATH 中时，使用该目录的进程可以直接运行。Bash 与 Zsh 可以同时启用。个人启动文件和同名命令会保留。
+- **独立脚本和 IDE** 请在实际任务中验证。安装窗口临时追加的 `~/.dev-workflows/bin` 只由子进程继承。独立启动时如果缺少目录，可通过 [`exec --` 启动脚本或 IDE](docs/usage.md#独立脚本和-ide-缺少命令目录时)，无需改项目或全局配置。
+- **技能使用独立于命令行。** 安装包未经开发者证书签名或公证，系统拦截时请遵循设备策略。
 
 ## 第一次使用
 
@@ -104,7 +106,7 @@ Cursor 请先重载窗口。进入新会话后，可以先试一个不需要访�
 ## 配置和版本管理
 
 - 新客户端默认尝试启用[统一协作约定](docs/session-guidance.md)。仅在能安全新增时写入，已有同名说明会保留。只想装技能可用 `g keep` 保留已有约定且不新增。`g off` 会停用并移除未改动的托管约定。
-- 管理器只写用户级目录，不修改业务项目或已有的个人设置。默认不创建终端启动文件。安装后主动调用开发类技能时，客户端仍可在授权范围内修改项目。
+- 管理器只管理当前用户的安装，不改写已有启动文件、IDE 设置或业务项目。新装向导会列出持久化变更，升级默认保留原选择。安装后主动调用开发类技能时，客户端仍可在授权范围内修改项目。
 - 先装 Cursor 再加装其他客户端时，原副本保留。可用 `./dev-workflows optimize --dry-run` 查看[整理与回滚](docs/quickstart.md#整理-cursor-独立副本)。
 - 已登记的文件被手改时，管理器会报告冲突。写入命令都支持 `--dry-run`。在交互终端先看变更，再输入 `y` 确认。`--yes` 会免确认写入。管理器提供本地升级、单次回滚、中断恢复和卸载，详见[安装指南](docs/quickstart.md)。
 - 当前版本不提供项目级安装、联网自动更新或子代理编排。Cursor 规则的实际加载需在本机复核。Windows 已完成交叉编译和归档校验，尚未实机验收。

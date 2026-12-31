@@ -134,6 +134,108 @@ test "$?" = 127 && ! command -v dev-workflows""")
         print(f"PASS · {name} · independent new terminals with ~/.local/bin and ~/bin")
 
 
+def verify_new_user(package, project, parent):
+    """Freshly launched shells and scripts never inherit the install process."""
+    home = project.parent / "new user"
+    home.mkdir(mode=0o700)
+    initial = os.defpath
+    exe = package / "dev-workflows"
+    manager = home / ".local/bin/dev-workflows"
+    env = dict(parent, HOME=str(home), USERPROFILE=str(home), CFFIXED_USER_HOME=str(home),
+               ZDOTDIR=str(home), CODEX_HOME=str(home / ".codex"), CLAUDE_CONFIG_DIR=str(home / ".claude"),
+               XDG_CONFIG_HOME=str(home / ".config"), PATH=initial, DW_HOME=str(home), DW_BUNDLE=str(package),
+               HISTFILE=os.devnull, TERM="dumb", DW_PYTHON=sys.executable)
+    probe = project.parent / "child.py"
+
+    def invoke(args, data="", code=0):
+        p = subprocess.run(args, cwd=project, env=env, input=data, text=True, timeout=40,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        require(p.returncode == code, f"{args} exited {p.returncode}\n{p.stdout}")
+        return p.stdout
+
+    invoke([exe, "version"])
+    baseline = snapshot(home)
+    out = invoke([exe, "setup", "--tool", "codex"], "y\n")
+    require("推荐安装" in out and "12/12" in out, "fresh wizard")
+    for name in ("zsh", "bash"):
+        shell = shutil.which(name, path=initial)
+        if not shell:
+            print(f"SKIP · {name} missing")
+            continue
+        for flags in ("-ic", "-lic"):
+            # macOS normally runs its login profiles. Suppress only global
+            # zsh files for the non-login case.
+            args = [shell] + (["-d"] if name == "zsh" and flags == "-ic" else [])
+            reply = invoke([*args, flags, """
+test "$HOME" = "$DW_HOME" || exit 5
+cd / || exit 6
+dev-workflows version && env dev-workflows doctor --check-command &&
+"$DW_PYTHON" -I -B "$DW_PROBE"
+"""])
+            require(f"dev-workflows {VERSION}" in reply and "独立子进程 · 通过" in reply and
+                    "python child ok" in reply, f"cold {name} {flags} did not resolve the manager")
+            print(f"PASS · recommended · fresh {name} {flags} · env and Python")
+    require(shutil.which("dev-workflows", path=initial) is None, "system already provides this command")
+    invoke([manager, "doctor", "--check-command"], code=1)
+    invoke(["/bin/sh", "-c", "dev-workflows version"], code=127)
+    before = snapshot(home)
+    require("python child ok" in invoke([manager, "exec", "--", sys.executable, "-I", "-B", probe]),
+            "independent Python via child-only PATH")
+    require("独立子进程 · 通过" in invoke(
+        [manager, "exec", "--", "/bin/sh", "-c", "dev-workflows doctor --check-command"]),
+        "independent sh via child-only PATH")
+    require(snapshot(home) == before, "exec changed the installation")
+    invoke([exe, "uninstall", "--yes"])
+    require(snapshot(home) == baseline, "fresh wizard left managed files")
+    print("PASS · independent empty PATH lookup fails cleanly · exec for sh and Python · uninstall")
+
+    # Regression: Bash used to cache a deleted ~/bin target and incorrectly
+    # advertise it as live after selecting c bash. Also exercise an explicit
+    # removal, which genuinely needs cache invalidation in the same shell.
+    bash = shutil.which("bash", path=initial)
+    if not bash:
+        return
+    bindir = home / "bin"
+    env["PATH"] = str(bindir) + os.pathsep + initial
+    original = snapshot(home)
+    reply = invoke([bash, "--noprofile", "--norc", "-ic", """
+set -eu
+source "$DW_BUNDLE/setup.bash" --tool codex
+dev-workflows version
+test "$(hash -t dev-workflows)" = "$HOME/bin/dev-workflows"
+hash -p /bin/echo unchanged_hash
+source "$DW_BUNDLE/setup.bash" --tool codex
+test -x "$HOME/bin/dev-workflows"
+test "$(hash -t unchanged_hash)" = /bin/echo
+test -f "$HOME/.bashrc" && test -f "$HOME/.bash_profile"
+dev-workflows version
+env dev-workflows doctor --check-command
+"$DW_PYTHON" -I -B "$DW_PROBE"
+"""], "y\nc bash\ny\n")
+    require("当前终端可用" in reply and "python child ok" in reply, "Bash lost its registered launcher")
+    require("python child ok" in invoke([sys.executable, "-I", "-B", probe]), "new script lost ~/bin")
+    require("独立子进程 · 通过" in invoke(["/bin/sh", "-c", "dev-workflows doctor --check-command"]),
+            "new script after adding Bash")
+    reply = invoke([bash, "--noprofile", "--norc", "-ic", """
+set -eu
+dev-workflows version
+test "$(hash -t dev-workflows)" = "$HOME/bin/dev-workflows"
+source "$DW_BUNDLE/setup.bash" --tool codex --command-mode temporary --yes
+test ! -e "$HOME/bin/dev-workflows"
+dev-workflows version
+env dev-workflows doctor --check-command
+hash -p "$HOME/bin/dev-workflows" dev-workflows
+unset -f dev-workflows
+source "$HOME/.dev-workflows/shell/activate.sh"
+dev-workflows version
+env dev-workflows doctor --check-command
+"""])
+    require(reply.count("独立子进程 · 通过") == 2 and "已保留现有" not in reply, "Bash trusted a deleted entry")
+    invoke([exe, "uninstall", "--yes"])
+    require(snapshot(home) == original, "new ~/bin directory not restored")
+    print("PASS · cached Bash launcher · additive setup · reset · manual reactivation · clean")
+
+
 def verify_console(binary, project, env, home, before):
     """A real terminal must ask before applying, even on a pasted invocation."""
     import pty
@@ -333,6 +435,7 @@ def check_setup(dist, system, arch):
         else:
             verify_console(binary, project, env, home, before)
             verify_unix_sessions(home, package, project, invoke, run, env, before)
+            verify_new_user(package, project, env)
 
         bindir = home / "bin"
         bindir.mkdir(mode=0o700)

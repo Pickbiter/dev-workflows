@@ -66,7 +66,7 @@ func (profiles Profiles) allowedFiles(home string, c skills.Catalog) pins {
 					add(binding(t, src, pack))
 				}
 				for version := range legacy {
-					if version != "0.1.5" && !profiles.shareable(src) {
+					if version < "0.1.5" && !profiles.shareable(src) {
 						continue
 					}
 					rec, old := profiles.oldReceipt(version, t, src, pack, files)
@@ -79,7 +79,7 @@ func (profiles Profiles) allowedFiles(home string, c skills.Catalog) pins {
 		}
 	}
 	for _, method := range []string{"agents-md", "user-rule", "local-plugin", "session-start"} {
-		for _, version := range []string{c.Version, "0.1.5", "0.1.4", "0.1.3"} {
+		for _, version := range []string{c.Version, "0.1.6", "0.1.5", "0.1.4", "0.1.3"} {
 			for _, f := range profiles.guidance(home, version, method) {
 				add(f)
 			}
@@ -87,6 +87,7 @@ func (profiles Profiles) allowedFiles(home string, c skills.Catalog) pins {
 	}
 	add(activation())
 	add(oldActivation())
+	add(activationFor("0.1.6"))
 	for _, f := range legacyCommandFiles() {
 		add(f)
 	}

@@ -26,6 +26,7 @@ var legacy = func() map[string]map[string]string {
 	m["0.1.3"] = m["0.1.2"]
 	m["0.1.4"] = m["0.1.2"]
 	m["0.1.5"] = m["0.1.2"]
+	m["0.1.6"] = m["0.1.2"]
 	return m
 }()
 
@@ -63,7 +64,7 @@ func (b *planner) historical(t, src Tool, pack string, files []file, current fil
 	if header.Version == b.catalog.Version {
 		return files, current, b.catalog.Version, nil
 	}
-	if legacy[header.Version] == nil || (header.Version != "0.1.5" && !b.profiles.shareable(src)) {
+	if legacy[header.Version] == nil || (header.Version < "0.1.5" && !b.profiles.shareable(src)) {
 		return nil, current, "", fmt.Errorf("%s 登记损坏或版本未知，保留原状", current.name)
 	}
 	r, old := b.profiles.oldReceipt(header.Version, t, src, pack, files)

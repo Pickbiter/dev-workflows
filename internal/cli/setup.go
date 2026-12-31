@@ -132,6 +132,16 @@ func setupScope(w io.Writer, r result, c skills.Catalog, o *options) {
 			}
 		}
 		if p.Manager != nil {
+			fmt.Fprintln(w, "\n命令可用范围 · c 1 推荐安装 · c 2 仅临时启用 · c 3 仅管理器和技能")
+			if o.commandMode == "" {
+				if p.Manager.Status == "create" {
+					fmt.Fprintln(w, "  当前选择 · 推荐安装，确认后仅新增下列安全入口，保留已有启动文件。")
+				} else {
+					fmt.Fprintln(w, "  当前选择 · 沿用已有入口。输入 c 1 预览补充方案。")
+				}
+			} else {
+				fmt.Fprintln(w, "  当前选择 · "+o.commandMode)
+			}
 			printManager(w, *p.Manager, true)
 			showCommands(w, *p.Manager, o.shellSetup)
 			printPathAction(w, p.UserPath, true)
@@ -237,11 +247,15 @@ func askSetup(lines *bufio.Scanner, w io.Writer, r result, c skills.Catalog, o *
 			}
 			return revise
 		case "c":
-			if len(values) != 1 || !install.ValidCommandMode(values[0]) {
+			mode := strings.Join(values, ",")
+			if mapped := map[string]string{"1": "recommended", "2": "temporary", "3": "off"}[mode]; mapped != "" {
+				mode = mapped
+			}
+			if !install.ValidCommandMode(mode) {
 				commandOptions(w)
 				continue
 			}
-			o.commandMode = values[0]
+			o.commandMode = mode
 			return revise
 		default:
 			fmt.Fprintln(w, "可输入 t 1,2、p all、g auto、l custom、c、d 或 q。")
@@ -249,17 +263,17 @@ func askSetup(lines *bufio.Scanner, w io.Writer, r result, c skills.Catalog, o *
 	}
 }
 func commandOptions(w io.Writer) {
-	fmt.Fprintln(w, "c auto 安全选择（推荐） · c off 仅保留管理器。已有个人启动文件选 c auto 继续。")
+	fmt.Fprintln(w, "c 1 推荐安装 · c 2 仅临时 · c 3 或 c off 仅保留管理器和技能。c auto 重设为安全的已有命令目录。")
 	switch runtime.GOOS {
 	case "windows":
 		fmt.Fprintln(w, "c pwsh 或 c powershell 仅创建缺失的 Profile。c user-path 仅确认后追加 Windows 用户 PATH。")
 	default:
-		fmt.Fprintln(w, "c zsh 或 c bash 仅创建缺失的启动文件。只对加载它的终端生效，登录 Bash 可能跳过 .bashrc。")
+		fmt.Fprintln(w, "c zsh,bash 可一次新增多个入口。c bash 在没有其他登录文件时同时创建 .bash_profile。可单选 c zsh-login 或 c bash-login。")
 		if runtime.GOOS == "linux" {
-			fmt.Fprintln(w, "c environment 单独创建 environment.d 配置，适用于 systemd 用户服务。")
+			fmt.Fprintln(w, "c environment 可同时创建 environment.d 配置，适用于 systemd 用户服务。")
 		}
 	}
-	fmt.Fprintln(w, "输入 d 核对明细，调整选项后仍需 y 确认。不会改写已有个人启动文件。")
+	fmt.Fprintln(w, "具体入口会与已登记入口共存。c 2、c off 和 c auto 会重设附加入口。输入 d 查看明细，y 确认。不会改写已有个人启动文件。")
 }
 
 func showCommands(w io.Writer, m install.Manager, sourced bool) {
@@ -269,7 +283,9 @@ func showCommands(w io.Writer, m install.Manager, sourced bool) {
 	for _, item := range m.Candidates {
 		fmt.Fprintf(w, "  可选 c %s · 已有个人命令目录 ~/%s（须显式选择）\n", item.Mode, item.Dir)
 	}
-	if m.OnPath || m.EntryAction == "create" && (strings.HasSuffix(m.Entry, "/dev-workflows") || strings.HasSuffix(m.Entry, "/dev-workflows.exe")) {
+	if m.OnPath || slices.ContainsFunc(m.Entries, func(e install.CommandEntry) bool {
+		return e.Action == "create" && (strings.HasSuffix(e.Path, "/dev-workflows") || strings.HasSuffix(e.Path, "/dev-workflows.exe"))
+	}) {
 		fmt.Fprintln(w, "  新终端、脚本和 IDE 需继承相同命令目录。安装后请分别运行 dev-workflows doctor --check-command。")
 		return
 	}
@@ -278,8 +294,8 @@ func showCommands(w io.Writer, m install.Manager, sourced bool) {
 	} else {
 		fmt.Fprintln(w, "  独立程序无法修改父终端。完成后按提示加载启用脚本，临时启用当前终端与子进程。")
 	}
-	if m.Mode == "" || m.EntryAction == "remove" {
-		fmt.Fprintln(w, "  新窗口 · 暂无可用的命令目录。输入 c 查看持久启用选项。")
+	if len(m.Entries) == 0 || m.EntryAction == "remove" {
+		fmt.Fprintln(w, "  新窗口 · 暂无可用的命令目录。输入 c 查看持久启用选项。独立脚本可由管理器 exec -- 启动。")
 	}
 	fmt.Fprintln(w, "  独立启动的 IDE · 未验证。请在目标环境运行 dev-workflows doctor --check-command。")
 }

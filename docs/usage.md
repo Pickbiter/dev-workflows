@@ -10,7 +10,9 @@
 dev-workflows version
 ```
 
-看到 `0.1.6` 后，再查实际安装范围。
+首次向导的 `c 1` 预览推荐入口，`c 2` 仅临时启用，`c 3` 保留管理器和技能。已有用户重新打开向导会沿用原有选择。想保留原转发程序并增加 Bash 支持时选 `c bash`。新建登录入口前会检查 `.bash_profile`、`.bash_login` 和 `.profile`，避免改变文件加载顺序。
+
+看到 `0.1.7` 后，再查实际安装范围。
 
 ```sh
 dev-workflows doctor
@@ -52,7 +54,31 @@ python3 -c "import subprocess; subprocess.run(['dev-workflows', 'doctor', '--che
 | 工作目录 | 任意可访问的项目目录 |
 | 预期 | 退出码 `0`，输出“独立子进程 · 通过” |
 
-**一个环境能用，另一个找不到时**，请先检查该环境有没有 `~/.local/bin` 或向导列出的用户命令目录。仅临时启用时，完全退出 IDE，再从已启用的终端启动。单独新开的 IDE、计划任务、远端服务和容器可能使用自己的 PATH。可以在对应环境使用完整路径。图形界面若不展开 `~` 或环境变量，请填当前用户的实际绝对路径。无需更改项目文件。
+### 独立脚本和 IDE 缺少命令目录时
+
+**先用短命令验证。** 安装时已有 `~/.local/bin` 或安全的 `~/bin` 在 PATH 里，使用同一目录的独立进程也能直接运行。新登录终端、非登录终端和桌面启动的 IDE 可能使用不同的环境。请完全退出 IDE，再打开并运行上面的进程任务。关闭一个窗口可能仍保留原进程。
+
+**若目标环境缺少命令目录**，可以给本次任务单独提供 PATH。以下命令从完整路径启动真实的 `sh`，脚本内部直接使用 `dev-workflows`。
+
+```sh
+"$HOME/.local/bin/dev-workflows" exec -- /bin/sh -c 'dev-workflows doctor --check-command'
+```
+
+要运行自己的脚本，把 `/bin/sh -c '…'` 换成 `/bin/sh "/你的目录/任务.sh"` 或 `python3 "/你的目录/任务.py"`。PowerShell 也可以启动一个不读取个人 Profile 的子进程。
+
+```powershell
+& "$HOME\.local\bin\dev-workflows.exe" exec -- powershell.exe -NoProfile -Command "dev-workflows doctor --check-command"
+```
+
+例如，在 macOS 上彻底退出 VS Code 后，可用以下命令单独启动它。实际安装位置不同，请将程序路径换成自己的路径。
+
+```sh
+"$HOME/.local/bin/dev-workflows" exec -- "/Applications/Visual Studio Code.app/Contents/MacOS/Code"
+```
+
+如果只需要在 IDE 中执行一项任务，也可以把任务的程序设为管理器的实际绝对路径，依次传入 `exec`、`--`、`dev-workflows`、`doctor`、`--check-command`。启动其他脚本时，把最后三项换成解释器及脚本参数。图形界面的路径栏不一定展开 `~` 或环境变量。以上做法无需修改项目配置。
+
+`exec --` 只补充本次程序及其子进程的环境，原参数直接传给程序。请只启动自己信任的程序。它不会覆盖已有同名命令。使用了 `c off` 且没有可用入口时，请直接用完整路径。若任务自行清空 PATH、位于远端或容器中，需在目标环境单独核对。通过 `exec --` 验证成功只说明本次启动成功，独立启动时的直接调用仍需另行验证。
 
 ## 先做一次容易核对的试用
 

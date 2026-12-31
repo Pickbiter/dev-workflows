@@ -87,8 +87,11 @@ func (b *batch) directories(c skills.Catalog, reg inventory, s *state, keep bool
 				mark(sessionBin().name)
 			}
 		}
-		if entry, ok := storedEntries(s.Version)[s.CommandMode]; ok {
-			mark(entry.name)
+		entries := storedEntries(s.Version)
+		for _, mode := range s.modes() {
+			if entry, ok := entries[mode]; ok {
+				mark(entry.name)
+			}
 		}
 		mark(statePath)
 		for k, source := range reg {

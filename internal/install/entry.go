@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -89,6 +90,8 @@ fi
 `)
 		out["zsh"] = file{".zshrc", init}
 		out["bash"] = file{".bashrc", init}
+		out["bash-login"] = file{".bash_profile", init}
+		out["zsh-login"] = file{".zprofile", init}
 		if runtime.GOOS == "linux" {
 			out["environment"] = file{".config/environment.d/90-dev-workflows.conf", []byte("# Managed by dev-workflows.\nPATH=${PATH:+${PATH}:}${HOME}/.dev-workflows/bin\n")}
 		}
@@ -100,7 +103,12 @@ func storedEntries(version string) map[string]file {
 	if version < "0.1.6" {
 		return legacyCommandFiles()
 	}
-	return commandFiles()
+	files := commandFiles()
+	if version == "0.1.6" {
+		delete(files, "bash-login")
+		delete(files, "zsh-login")
+	}
+	return files
 }
 
 func validStoredMode(version, mode string) bool {
@@ -109,7 +117,16 @@ func validStoredMode(version, mode string) bool {
 }
 
 func ValidCommandMode(mode string) bool {
-	return mode == "auto" || mode != "bin" && validStoredMode("0.1.6", mode)
+	switch mode {
+	case "auto", "recommended", "temporary", "off":
+		return true
+	}
+	for _, part := range strings.Split(mode, ",") {
+		if part == "off" || part == "bin" || !validStoredMode("0.1.7", part) {
+			return false
+		}
+	}
+	return true
 }
 
 func binMode(mode string) bool {
@@ -262,140 +279,6 @@ func entryImage(f file, mode fs.FileMode) (*image, error) {
 	return &image{f.data, mode}, nil
 }
 
-func (p *Plan) commandEntry(s *state, choice string, keep bool, fresh bool) error {
-	home, m := p.batch.root, p.Manager
-	if m == nil || m.Status == "conflict" || m.Status == "unmanaged" || m.Status == "absent" {
-		return nil
-	}
-	updating := p.batch.command == "update" && s.Version != p.catalog.Version
-	modes := storedEntries(s.Version)
-	old, owned := modes[s.CommandMode]
-	var im *image
-	if owned {
-		var err error
-		im, err = verifyEntry(home, old, entryMode(s.CommandMode), p.batch.oldManager)
-		if err != nil {
-			return err
-		}
-		if binMode(s.CommandMode) {
-			if err := checkBin(home, old.name); err != nil {
-				return err
-			}
-			resolvedEntry(home, m, old.name)
-		}
-		m.Entry, m.Mode = old.name, s.CommandMode
-	}
-	if s.Session && s.Version >= "0.1.6" {
-		resolvedEntry(home, m, sessionBin().name)
-	}
-	if updating {
-		modes = commandFiles()
-	}
-	if !m.OnPath && !m.Shadowed {
-		for _, c := range personalBins {
-			if availableBin(home, launcher(c.Dir)) {
-				m.Candidates = append(m.Candidates, c)
-			}
-		}
-	}
-	mode := s.CommandMode
-	switch {
-	case !keep:
-		mode = ""
-	case choice == "auto" || choice == "" && fresh:
-		if !owned || choice == "auto" && mode != "bin" {
-			mode = ""
-			if (!m.OnPath || owned && m.Resolved == old.name && !onPath(filepath.Join(home.Name(), ".local/bin"))) && !m.Shadowed && availableBin(home, modes["bin"]) {
-				mode = "bin"
-			}
-		}
-	case choice != "":
-		mode = choice
-	}
-	if mode == "off" {
-		m.Mode = "off"
-	}
-	if err := p.prepareUserPath(s, mode); err != nil {
-		return err
-	}
-	next, exists := modes[mode]
-	if exists && !binMode(mode) {
-		m.Hint = "仅加载该启动文件的终端生效"
-		if mode == "bash" {
-			m.Hint += "。Bash 登录窗口可能跳过 .bashrc"
-		}
-		if mode == "environment" {
-			m.Hint = "下次登录后由 systemd 用户服务继承，不覆盖独立启动的程序"
-		}
-	}
-	if owned && exists && old.name == next.name {
-		if !updating {
-			return p.batch.guard(old.name, hashOf(im))
-		}
-		after, err := entryImage(next, entryMode(mode))
-		if err != nil {
-			return err
-		}
-		if !sameImage(im, after) {
-			m.EntryAction = "update"
-		}
-		return p.stage(old.name, im, after)
-	}
-	if owned {
-		if err := p.stage(old.name, im, nil); err != nil {
-			return err
-		}
-		m.EntryAction = "remove"
-		if m.Resolved == old.name {
-			m.Resolved = ""
-			m.OnPath = onPath(filepath.Join(home.Name(), ".local", "bin"))
-		}
-	}
-	if exists {
-		if m.Shadowed {
-			return fmt.Errorf("已有其他 dev-workflows 命令，保留现有入口")
-		}
-		if mode == "zsh" && os.Getenv("ZDOTDIR") != "" && !SameCommandPath(os.Getenv("ZDOTDIR"), home.Name()) {
-			return fmt.Errorf("ZDOTDIR 指向自定义目录，未创建启动文件。输入 c auto 重新预览")
-		}
-		if mode == "environment" {
-			dir := os.Getenv("XDG_CONFIG_HOME")
-			if dir != "" && !SameCommandPath(dir, filepath.Join(home.Name(), ".config")) {
-				return fmt.Errorf("XDG_CONFIG_HOME 非标准目录，输入 c auto 继续")
-			}
-			if err := checkParents(home, next.name, true); err != nil {
-				return err
-			}
-			if err := safeEnvironmentPath(home.Name()); err != nil {
-				return err
-			}
-		}
-		if binMode(mode) {
-			if !availableBin(home, next) {
-				return fmt.Errorf("~/%s 不可用，需已有、在 PATH 中且安全的空闲入口。输入 c auto 重新预览", next.name)
-			}
-			m.Hint = "使用 PATH 中已有的用户命令目录"
-		}
-		st, err := inspect(home, next.name)
-		if err != nil {
-			return err
-		}
-		if st != nil {
-			return fmt.Errorf("已有 ~/%s，已保留。输入 c auto 继续安全安装，或 c off 跳过附加入口，q 取消", next.name)
-		}
-		after, err := entryImage(next, entryMode(mode))
-		if err != nil {
-			return err
-		}
-		if err = p.stage(next.name, nil, after); err != nil {
-			return err
-		}
-		m.Mode, m.Entry, m.EntryAction = mode, next.name, "create"
-	}
-	s.CommandMode = mode
-	return nil
-}
-
 // A preview may sit open while another program creates commands or changes
 // directory permissions. Validate new targets again under the install lock.
 // Inverse transactions use the same checks as a fresh install.
@@ -421,8 +304,16 @@ func (b *batch) checkTargets(before bool) error {
 			if err := checkParents(b.root, s.Path, true); err != nil {
 				return err
 			}
+		case s.Path == ".bash_profile":
+			if s.Before == nil {
+				if err := checkLogin(b.root); err != nil {
+					return err
+				}
+			}
+			continue
 		case bins[s.Path]:
-			if err := checkBin(b.root, s.Path); err != nil {
+			allowMissing := before && s.Before == nil && slices.Contains(b.created, path.Dir(s.Path))
+			if err := checkParents(b.root, s.Path, allowMissing); err != nil {
 				return err
 			}
 		case s.Path == ".config/environment.d/90-dev-workflows.conf":

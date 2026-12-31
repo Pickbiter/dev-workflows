@@ -38,6 +38,7 @@ const usage = `dev-workflows · 用户级研发工作流管理器
   dev-workflows recover
   dev-workflows uninstall [--tool 工具] [--pack 名称]
   dev-workflows doctor  [--scope user] [--tool 工具] [--pack 名称] [--check-command] [--json]
+  dev-workflows exec -- 程序 [参数...]  仅为本次子进程补充命令目录，保留参数和退出码
   dev-workflows guidance [--json]
   dev-workflows version [--json]
 
@@ -50,8 +51,9 @@ const usage = `dev-workflows · 用户级研发工作流管理器
 setup   显示范围，确认后安装并复核。--yes 跳过交互，--dry-run 只预览。
 --profile-mode standard|custom  仅 setup/install 可显式选择标准或当前自定义配置。
         自定义位置须是主目录内已有的个人目录。已登记的客户端不自动迁移。
---command-mode 适用于 setup/install/update。auto 安全选择，off 停用附加入口。
-        zsh、bash、pwsh、powershell 只可显式创建缺失的启动文件。可选已有
+--command-mode 适用于 setup/install/update。recommended 推荐入口，temporary 仅临时，
+        auto 复用安全命令目录，off 停用附加入口。具体入口可用逗号组合或重复指定。
+        zsh、zsh-login、bash、bash-login、pwsh、powershell 只新建缺失的启动文件。可选已有
         个人目录 tools-bin、scripts-bin、commands。Linux 可选 environment，
         Windows 可选 user-path（须明确确认）。不改已有启动文件或系统 PATH。
 --check-command 仅 doctor。验证当前进程查找结果，实际启动已核实的命令检查版本。
@@ -72,7 +74,7 @@ uninstall  不指定范围时移除全部已登记内容，包括管理器。先
   ./dev-workflows install --scope user --tool all --pack all --dry-run
   ./dev-workflows install --tool codex --pack engineering --pack quality
   ./dev-workflows doctor --tool codex
-  ./dev-workflows update --version 0.1.6 --guidance auto --dry-run
+  ./dev-workflows update --version 0.1.7 --guidance auto --dry-run
 
 仅支持本机用户级安装，不修改业务项目。`
 
@@ -87,6 +89,7 @@ type options struct {
 	yes                    bool
 	shellSetup             bool
 	checkCommand           bool
+	shellPath              string
 	confirm                func(result) error
 }
 
@@ -121,6 +124,7 @@ func parse(args []string, c skills.Catalog) (options, error) {
 		set.StringVar(&scope, "scope", "user", "")
 		if o.command == "doctor" {
 			set.BoolVar(&o.checkCommand, "check-command", false, "")
+			set.StringVar(&o.shellPath, "shell-path", "", "")
 		} else {
 			set.BoolVar(&o.dryRun, "dry-run", false, "")
 			set.BoolVar(&o.yes, "yes", false, "")
@@ -155,8 +159,16 @@ func parse(args []string, c skills.Catalog) (options, error) {
 		}
 		if o.command == "install" || o.command == "update" || o.command == "setup" {
 			set.Func("command-mode", "", func(v string) error {
-				if !slices.Contains([]string{"auto", "off", "zsh", "bash", "pwsh", "powershell", "user-path", "environment", "tools-bin", "scripts-bin", "commands"}, v) {
-					return fmt.Errorf("未知命令入口 %q", v)
+				if v == "" {
+					return errors.New("缺少命令入口")
+				}
+				if o.commandMode != "" {
+					v = o.commandMode + "," + v
+				}
+				if !install.ValidCommandMode(v) {
+					if !slices.Contains([]string{"zsh", "zsh-login", "bash", "bash-login", "pwsh", "powershell", "user-path", "environment"}, v) {
+						return fmt.Errorf("未知命令入口或选项不能组合 %q", v)
+					}
 				}
 				o.commandMode = v
 				return nil
@@ -186,6 +198,9 @@ func parse(args []string, c skills.Catalog) (options, error) {
 	set.BoolVar(&o.json, "json", false, "")
 	if err := set.Parse(args[1:]); err != nil {
 		return o, err
+	}
+	if o.shellPath != "" && !o.checkCommand {
+		return o, errors.New("--shell-path 仅用于 --check-command")
 	}
 	if o.yes && o.dryRun {
 		return o, errors.New("--yes 不能与 --dry-run 同时使用")
@@ -250,6 +265,13 @@ func RunConsole(args []string, input io.Reader, stdout, stderr io.Writer, intera
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
+	}
+	if args[0] == "exec" && !(len(args) == 2 && (args[1] == "--help" || args[1] == "-h")) {
+		return runChild(args[1:], c, input, stdout, stderr)
+	}
+	if args[0] == "exec" {
+		fmt.Fprintln(stdout, usage)
+		return 0
 	}
 	o, err := parse(args, c)
 	if errors.Is(err, flag.ErrHelp) {
@@ -403,7 +425,7 @@ func (r *result) execute(o options, c skills.Catalog) error {
 	}
 	p := install.Prepare(root, c, install.Request{
 		Command: o.command, Tools: tools, Packs: o.packs, Guidance: o.guidance,
-		CodexHook: o.codexHook, ManagerOnly: o.managerOnly, CommandMode: o.commandMode, ProfileMode: o.profileMode,
+		CodexHook: o.codexHook, ManagerOnly: o.managerOnly, CommandMode: o.commandMode, RecommendFresh: r.Command == "setup" && r.interactive, ProfileMode: o.profileMode,
 	})
 	for i, client := range r.Clients {
 		r.Clients[i].Root = p.Profiles.SkillRoot(client.Tool)
@@ -442,7 +464,7 @@ func (r *result) execute(o options, c skills.Catalog) error {
 		}
 		r.Verification = verificationFor(p, c, nil)
 		if o.checkCommand {
-			return r.checkCommand(root)
+			return r.checkCommand(root, o.shellPath)
 		}
 		return nil
 	}
@@ -479,6 +501,9 @@ func (r *result) execute(o options, c skills.Catalog) error {
 	if p.Manager != nil {
 		p.Manager.Status = applied(p.Manager.Status)
 		p.Manager.EntryAction = applied(p.Manager.EntryAction)
+		for i := range p.Manager.Entries {
+			p.Manager.Entries[i].Action = applied(p.Manager.Entries[i].Action)
+		}
 	}
 	if o.command == "install" {
 		// Never re-detect or silently narrow the choice to registered clients.

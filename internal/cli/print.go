@@ -186,18 +186,23 @@ func printManager(w io.Writer, m install.Manager, preview bool) {
 	if m.Mode == "off" {
 		fmt.Fprintln(w, "  附加命令入口已停用。")
 	}
-	if m.Mode == "user-path" {
-		fmt.Fprintln(w, "  Windows 用户 PATH · 新进程需重新获取环境。")
-	}
-	if m.Entry != "" {
-		status := statusLabel(m.EntryAction)
+	for _, e := range m.Entries {
+		status := statusLabel(e.Action)
 		if status == "" {
 			status = "已登记"
 		}
-		fmt.Fprintf(w, "  [%s] 附加命令入口 · ~/%s\n", status, m.Entry)
-		if m.Hint != "" {
-			fmt.Fprintln(w, "  "+m.Hint)
+		if e.Mode == "user-path" {
+			fmt.Fprintf(w, "  [%s] Windows 用户 PATH · 新进程需重新获取环境。\n", status)
+			continue
 		}
+		fmt.Fprintf(w, "  [%s] 附加命令入口 · ~/%s", status, e.Path)
+		if hint := map[string]string{"bash": "Bash 交互", "bash-login": "Bash 登录", "zsh": "Zsh 交互", "zsh-login": "Zsh 登录", "environment": "重新登录后由 systemd 用户服务继承"}[e.Mode]; hint != "" {
+			fmt.Fprint(w, " · "+hint)
+		}
+		fmt.Fprintln(w)
+	}
+	for _, note := range m.Notices {
+		fmt.Fprintln(w, "  "+note)
 	}
 	if m.Status == "installed" || m.Status == "create" || m.Status == "update" || m.Status == "updated" {
 		if m.Shadowed {

@@ -30,10 +30,19 @@ func (m *Manager) Command(args string) string {
 	if m.OnPath && !m.Shadowed {
 		return "dev-workflows " + args
 	}
-	if runtime.GOOS == "windows" {
-		return `& "$HOME\.local\bin\dev-workflows.exe" ` + args
+	return m.FullCommand(args)
+}
+
+// Only the two release-defined manager paths may appear in copyable commands.
+func (m *Manager) FullCommand(args string) string {
+	name := managerPath()
+	if m != nil && m.Path == oldManagerPath() {
+		name = m.Path
 	}
-	return `"$HOME/.local/bin/dev-workflows" ` + args
+	if runtime.GOOS == "windows" {
+		return `& "$HOME\` + filepath.FromSlash(name) + `" ` + args
+	}
+	return `"$HOME/` + name + `" ` + args
 }
 
 func onPath(dir string) bool {
@@ -54,7 +63,7 @@ func pathPosition(dir string) int {
 }
 
 // The catalogue, not arbitrary PATH entries or state data, defines the
-// complete set of potential write locations. Only ~/bin is automatic.
+// complete set of potential write locations. Only existing ~/.local/bin and ~/bin are automatic.
 type CommandCandidate struct {
 	Mode string `json:"mode"`
 	Dir  string `json:"dir"`
@@ -64,17 +73,20 @@ var personalBins = []CommandCandidate{
 	{"tools-bin", "tools/bin"}, {"scripts-bin", "scripts/bin"}, {"commands", "commands"},
 }
 
-func launcher(dir string) file {
+func launcherFor(dir, version string) file {
 	if runtime.GOOS == "windows" {
-		// A native entry is a verified copy of the current executable,
-		// dispatched to the unique .local\bin manager at startup.
-		return file{dir + "/dev-workflows.exe", nil}
+		return file{commandName(dir), nil}
 	}
-	return file{dir + "/dev-workflows", []byte("#!/bin/sh\nexec \"$HOME/.local/bin/dev-workflows\" \"$@\"\n")}
+	return file{commandName(dir), []byte("#!/bin/sh\nexec \"$HOME/" + managerPathFor(version) + "\" \"$@\"\n")}
 }
 
+func launcher(dir string) file { return launcherFor(dir, "") }
+
 func commandFiles() map[string]file {
-	out := map[string]file{"bin": launcher("bin")}
+	out := map[string]file{"bin": launcher("bin"), "local-bin": launcher(".local/bin")}
+	for _, id := range ideModes {
+		out[id] = ideFile(id)
+	}
 	for _, c := range personalBins {
 		out[c.Mode] = launcher(c.Dir)
 	}
@@ -104,6 +116,17 @@ func storedEntries(version string) map[string]file {
 		return legacyCommandFiles()
 	}
 	files := commandFiles()
+	if version < "0.1.8" {
+		delete(files, "local-bin")
+		for _, id := range ideModes {
+			delete(files, id)
+		}
+		for mode, f := range files {
+			if binMode(mode) {
+				files[mode] = launcherFor(path.Dir(f.name), version)
+			}
+		}
+	}
 	if version == "0.1.6" {
 		delete(files, "bash-login")
 		delete(files, "zsh-login")
@@ -122,7 +145,7 @@ func ValidCommandMode(mode string) bool {
 		return true
 	}
 	for _, part := range strings.Split(mode, ",") {
-		if part == "off" || part == "bin" || !validStoredMode("0.1.7", part) {
+		if part == "off" || part == "bin" || ideMode(part) || !validStoredMode("0.1.8", part) {
 			return false
 		}
 	}
@@ -130,7 +153,7 @@ func ValidCommandMode(mode string) bool {
 }
 
 func binMode(mode string) bool {
-	if mode == "bin" {
+	if mode == "bin" || mode == "local-bin" {
 		return true
 	}
 	for _, c := range personalBins {
@@ -141,8 +164,22 @@ func binMode(mode string) bool {
 	return false
 }
 
+func commandEntryPath(name string) bool {
+	for mode, f := range commandFiles() {
+		if name == f.name && !ideMode(mode) {
+			return true
+		}
+	}
+	for _, f := range legacyCommandFiles() {
+		if name == f.name {
+			return true
+		}
+	}
+	return false
+}
+
 func entryMode(mode string) fs.FileMode {
-	if binMode(mode) {
+	if binMode(mode) || ideMode(mode) {
 		return 0700
 	}
 	return 0600
@@ -291,6 +328,20 @@ func (b *batch) checkTargets(before bool) error {
 			}
 		}
 	}
+	if b.protectNames {
+		owned := slices.Clone(b.ownedNames)
+		if !before {
+			// Only names just committed by this verified transaction are new.
+			for _, s := range b.steps {
+				if s.next != nil && (bins[s.Path] || s.Path == sessionBin().name || s.Path == managerPath()) {
+					owned = append(owned, s.Path)
+				}
+			}
+		}
+		if reason := foreignCommand(b.root, owned); reason != "" {
+			return fmt.Errorf("命令入口出现冲突（%s），停止操作", reason)
+		}
+	}
 	for _, s := range b.steps {
 		if s.next == nil {
 			continue
@@ -316,7 +367,7 @@ func (b *batch) checkTargets(before bool) error {
 			if err := checkParents(b.root, s.Path, allowMissing); err != nil {
 				return err
 			}
-		case s.Path == ".config/environment.d/90-dev-workflows.conf":
+		case s.Path == ".config/environment.d/90-dev-workflows.conf" || isIDEPath(s.Path):
 			if err := checkParents(b.root, s.Path, true); err != nil {
 				return err
 			}

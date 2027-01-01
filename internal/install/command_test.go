@@ -94,7 +94,7 @@ func TestDelayedConfirmationRechecksCommandTargets(t *testing.T) {
 			case "dedicated-contents":
 				put(t, home, baseDir+"/bin/personal", "personal")
 			case "manager-project":
-				put(t, home, ".local/pyvenv.cfg", "personal")
+				put(t, home, ".dev-workflows/manager/pyvenv.cfg", "personal")
 			case "late-command":
 				name := filepath.Join(other, filepath.Base(managerPath()))
 				if err := os.WriteFile(name, []byte("mine"), 0700); err != nil {
@@ -143,7 +143,7 @@ func TestEditedSessionAndForwarderAreNeverReplaced(t *testing.T) {
 
 func TestStartupFilesOnlyDelegateToActivation(t *testing.T) {
 	for mode, entry := range commandFiles() {
-		if binMode(mode) || mode == "environment" {
+		if binMode(mode) || ideMode(mode) || mode == "environment" {
 			continue
 		}
 		content := string(entry.data)

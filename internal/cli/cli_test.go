@@ -127,7 +127,7 @@ func TestListPackFiltersPlansAndAvailableSkillsTogether(t *testing.T) {
 func TestListedContextMatchesPortableInstall(t *testing.T) {
 	home := sandbox(t)
 	list := query(t, 0, "list")
-	if list.Version != "0.1.7" {
+	if list.Version != "0.1.8" {
 		t.Fatal("unexpected release", list.Version)
 	}
 	for _, client := range []struct{ name, root string }{

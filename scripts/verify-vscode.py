@@ -40,10 +40,17 @@ def check_mode(app, package, mode, base):
         folder.mkdir(mode=0o700)
     path = "/usr/bin:/bin:/usr/sbin:/sbin"
     require(shutil.which("dev-workflows", path=path) is None, "unexpected system command")
-    if mode == "bin":
-        (home / "bin").mkdir(mode=0o700)
+    manager = home / ".dev-workflows/manager/dev-workflows"
     if mode in ("bin", "primary"):
-        path = str(home / ("bin" if mode == "bin" else ".local/bin")) + ":" + path
+        public = home / ("bin" if mode == "bin" else ".local/bin")
+        public.mkdir(mode=0o700, parents=True)
+        path = str(public) + ":" + path
+    personal = {}
+    if mode in ("launcher", "negative", "exec"):
+        for dotfile in (".bashrc", ".bash_profile", ".zshrc", ".zprofile"):
+            f = home / dotfile
+            f.write_text("# existing personal configuration\n", encoding="utf-8")
+            personal[f] = (f.stat().st_mode, f.read_bytes())
     result = base / "result.json"
     env = dict(
         HOME=home, CFFIXED_USER_HOME=home, USERPROFILE=home, ZDOTDIR=home, HISTFILE=os.devnull,
@@ -93,10 +100,17 @@ def check_mode(app, package, mode, base):
             subprocess.run([package / "dev-workflows", "setup", "--tool", "codex"], cwd=project,
                            env=env, input=b"y\n", timeout=30, check=True, stdout=subprocess.DEVNULL)
             require((home / ".zshrc").is_file(), "missing fresh Zsh startup file")
+        elif mode == "launcher":
+            editor = "Cursor" if app.name.lower() == "cursor" else "VS Code"
+            manage("setup", "--tool", "codex", "--command-mode", "recommended",
+                   "--ide-launcher", "cursor" if editor == "Cursor" else "vscode")
+            launcher = home / f".dev-workflows/launchers/{editor}.command"
+            require(launcher.is_file(), f"missing {editor} launcher")
+            command = [launcher, *command[1:]]
         else:
             manage("setup", "--tool", "codex")
             if mode == "exec":
-                command = [home / ".local/bin/dev-workflows", "exec", "--", *command]
+                command = [manager, "exec", "--", *command]
             elif mode == "bin":
                 manage("setup", "--tool", "codex", "--command-mode", "bash")
                 require((home / "bin/dev-workflows").is_file(), "Bash replaced the IDE launcher")
@@ -112,11 +126,15 @@ def check_mode(app, package, mode, base):
             require(record["error"] == "ENOENT", "independent IDE unexpectedly resolved command")
         else:
             require(record["child"] == 0 and record["task"] == 0, "process task failed")
+            require(record["terminal"] == "passed", "integrated terminal failed")
         print(f"PASS · {mode} · {record}", flush=True)
     finally:
         if (home / ".dev-workflows/state.json").exists():
             manage("uninstall")
-    require(not (home / ".local/bin/dev-workflows").exists(), "manager remains")
+    require(not manager.exists() and not (home / ".dev-workflows/launchers").exists(), "manager remains")
+    require(not (home / ".local/bin/dev-workflows").exists(), "personal launcher remains")
+    for f, original in personal.items():
+        require((f.stat().st_mode, f.read_bytes()) == original, f"changed {f.name}")
     require(not list(project.iterdir()), "IDE test changed empty project")
 
 
@@ -138,7 +156,7 @@ def main():
             z.extractall(root)
         package = root / archive.stem
         (package / "dev-workflows").chmod(0o700)
-        for mode in ("recommended", "session", "primary", "bin", "exec", "negative"):
+        for mode in ("recommended", "session", "primary", "bin", "exec", "launcher", "negative"):
             base = root / mode
             base.mkdir()
             check_mode(app, package, mode, base)

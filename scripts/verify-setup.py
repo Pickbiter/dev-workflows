@@ -31,9 +31,11 @@ def verify_unix_sessions(home, package, project, invoke, run, env, before):
     env["DW_PROBE"] = str(project.parent / "child.py")
     Path(env["DW_PROBE"]).write_text("""
 import json, os, subprocess
-report = json.loads(subprocess.check_output(["dev-workflows", "doctor", "--check-command", "--json"],
+report = json.loads(subprocess.check_output(["dev-workflows", "doctor", "--check-command", "--environment", "script", "--json"],
                                            cwd=os.environ["DW_PROJECT"], timeout=20))
 assert report["commandAccess"]["lookup"] == "available"
+assert report["commandAccess"]["script"] == "passed"
+assert report["commandAccess"]["ideTerminal"] == "unverified"
 assert report["commandAccess"]["childProcess"] == "passed"
 assert report["commandAccess"]["ide"] == "unverified"
 assert report["commandAccess"]["newTerminal"] == "unverified"
@@ -59,6 +61,26 @@ print("python child ok")
             require(snapshot(home) == before, f"{name} wrote on preview/cancel")
         shell(f"{entry} --tool invalid", code=2)
         require(snapshot(home) == before, f"{name} wrote on argument failure")
+        # Pre-existing aliases/functions are visible only to the caller.
+        for definition, confirm in (("function dev-workflows { printf original; }",
+                                     'test "$(dev-workflows)" = original'),
+                                    ("alias dev-workflows='printf personal'",
+                                     'alias dev-workflows | grep personal')):
+            text = shell(f"""set -eu
+original="$PATH"
+{definition}
+{entry} --tool codex --command-mode recommended --yes
+test "$PATH" = "$original"
+test ! -e "$HOME/.dev-workflows/bin"
+test ! -e "$HOME/.dev-workflows/shell"
+test ! -e "$HOME/.local/bin"
+test -x "$HOME/.dev-workflows/manager/dev-workflows"
+{confirm}
+"$HOME/.dev-workflows/manager/dev-workflows" doctor
+""")
+            require("保留同名" in text and "12/12" in text, f"{name} missing conflict warning")
+            run("uninstall")
+            require(snapshot(home) == before, f"{name} pre-existing alias/function changed")
         text = shell('''set -eu
 original="$PATH"
 source "$DW_SOURCE" --tool codex
@@ -140,7 +162,7 @@ def verify_new_user(package, project, parent):
     home.mkdir(mode=0o700)
     initial = os.defpath
     exe = package / "dev-workflows"
-    manager = home / ".local/bin/dev-workflows"
+    manager = home / ".dev-workflows/manager/dev-workflows"
     env = dict(parent, HOME=str(home), USERPROFILE=str(home), CFFIXED_USER_HOME=str(home),
                ZDOTDIR=str(home), CODEX_HOME=str(home / ".codex"), CLAUDE_CONFIG_DIR=str(home / ".claude"),
                XDG_CONFIG_HOME=str(home / ".config"), PATH=initial, DW_HOME=str(home), DW_BUNDLE=str(package),
@@ -169,11 +191,11 @@ def verify_new_user(package, project, parent):
             reply = invoke([*args, flags, """
 test "$HOME" = "$DW_HOME" || exit 5
 cd / || exit 6
-dev-workflows version && env dev-workflows doctor --check-command &&
+dev-workflows version && env dev-workflows doctor --check-command --environment terminal &&
 "$DW_PYTHON" -I -B "$DW_PROBE"
 """])
             require(f"dev-workflows {VERSION}" in reply and "独立子进程 · 通过" in reply and
-                    "python child ok" in reply, f"cold {name} {flags} did not resolve the manager")
+                    "新终端 本次通过" in reply and "python child ok" in reply, f"cold {name} {flags} did not resolve the manager")
             print(f"PASS · recommended · fresh {name} {flags} · env and Python")
     require(shutil.which("dev-workflows", path=initial) is None, "system already provides this command")
     invoke([manager, "doctor", "--check-command"], code=1)
@@ -196,6 +218,7 @@ dev-workflows version && env dev-workflows doctor --check-command &&
     if not bash:
         return
     bindir = home / "bin"
+    bindir.mkdir(mode=0o700)
     env["PATH"] = str(bindir) + os.pathsep + initial
     original = snapshot(home)
     reply = invoke([bash, "--noprofile", "--norc", "-ic", """
@@ -211,7 +234,7 @@ test -f "$HOME/.bashrc" && test -f "$HOME/.bash_profile"
 dev-workflows version
 env dev-workflows doctor --check-command
 "$DW_PYTHON" -I -B "$DW_PROBE"
-"""], "y\nc bash\ny\n")
+"""], "c auto\ny\nc bash\ny\n")
     require("当前终端可用" in reply and "python child ok" in reply, "Bash lost its registered launcher")
     require("python child ok" in invoke([sys.executable, "-I", "-B", probe]), "new script lost ~/bin")
     require("独立子进程 · 通过" in invoke(["/bin/sh", "-c", "dev-workflows doctor --check-command"]),
@@ -232,8 +255,40 @@ env dev-workflows doctor --check-command
 """])
     require(reply.count("独立子进程 · 通过") == 2 and "已保留现有" not in reply, "Bash trusted a deleted entry")
     invoke([exe, "uninstall", "--yes"])
-    require(snapshot(home) == original, "new ~/bin directory not restored")
+    require(snapshot(home) == original, "existing ~/bin directory not restored")
+    bindir.rmdir()
+    env["PATH"] = initial
     print("PASS · cached Bash launcher · additive setup · reset · manual reactivation · clean")
+
+    # Debian's default login profile prepends ~/.local/bin after ~/bin.
+    # Reproduce the priority change on any Unix host without sourcing real profiles.
+    profile = home / ".profile"
+    profile.write_text("""if [ -d "$HOME/bin" ]; then PATH="$HOME/bin:$PATH"; fi
+if [ -d "$HOME/.local/bin" ]; then PATH="$HOME/.local/bin:$PATH"; fi
+export PATH
+""", encoding="utf-8")
+    bindir.mkdir(mode=0o700)
+    other = bindir / "dev-workflows"
+    other.write_text("#!/bin/sh\nprintf personal\n", encoding="utf-8")
+    other.chmod(0o700)
+    baseline = snapshot(home)
+    login = [bash, "--noprofile", "--norc", "-c",
+             '. "$HOME/.profile"; cd /; test "$(command -v dev-workflows)" = "$HOME/bin/dev-workflows" && dev-workflows']
+    require(invoke(login) == "personal", "initial login precedence")
+    for path in [initial, str(bindir) + os.pathsep + initial]:
+        env["PATH"] = path
+        text = invoke([exe, "setup", "--tool", "codex"], "y\n")
+        require("保留同名" in text and "12/12" in text, "no conflict notice")
+        require(not (home / ".local").exists() and not (home / ".dev-workflows/bin").exists(),
+                "changed login priority")
+        require(invoke(login) == "personal", "new login displaced original name")
+        require(VERSION in invoke([manager, "version"]), "private manager unavailable")
+        probe = json.loads(invoke([manager, "doctor", "--check-command", "--json"], code=1))
+        require(probe["commandAccess"]["lookup"] == "conflict" and
+                probe["commandAccess"]["childProcess"] == "not-run", "unsafe name resolution")
+        invoke([manager, "uninstall", "--yes"])
+        require(snapshot(home) == baseline and invoke(login) == "personal", "command changed after uninstall")
+    print("PASS · conditional login · active and dormant commands preserved · private manager")
 
 
 def verify_console(binary, project, env, home, before):
@@ -380,11 +435,11 @@ def check_setup(dist, system, arch):
         require(snapshot(home) == before, "wizard wrote before confirmation")
         text = invoke(launcher, "t all\ny\n")
         require(text.count("12/12") == 3 and "已跳过" in text, "inaccurate postflight")
-        manager = home / ".local/bin" / binary.name
+        manager = home / ".dev-workflows/manager" / binary.name
 
         def check_suggestion(output, args):
-            prefix = (r'& "$HOME\.local\bin\dev-workflows.exe"' if system == "windows"
-                      else '"$HOME/.local/bin/dev-workflows"')
+            prefix = (r'& "$HOME\.dev-workflows\manager\dev-workflows.exe"' if system == "windows"
+                      else '"$HOME/.dev-workflows/manager/dev-workflows"')
             suggestion = f"{prefix} {args}"
             lines = [line.strip() for line in output.splitlines()]
             require(suggestion in lines, f"missing copyable {suggestion}")

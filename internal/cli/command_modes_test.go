@@ -75,29 +75,31 @@ func TestRecommendedWizardAndExplicitTemporary(t *testing.T) {
 	}
 }
 
-func TestRecommendedCreatesMissingBinOnlyAfterConfirmation(t *testing.T) {
-	home := sandbox(t)
-	t.Setenv("PATH", filepath.Join(home, "bin"))
-	t.Setenv("PATHEXT", ".EXE;.CMD")
-	before := tree(t, home)
-	query(t, 0, "setup", "--tool", "codex", "--yes")
-	if _, err := os.Stat(filepath.Join(home, "bin")); !os.IsNotExist(err) {
-		t.Fatal("unrequested creation")
+func TestNoModeCreatesMissingPersonalBinDirectories(t *testing.T) {
+	for _, mode := range []string{"auto", "recommended", "temporary", "off"} {
+		t.Run(mode, func(t *testing.T) {
+			home := sandbox(t)
+			t.Setenv("PATH", strings.Join([]string{filepath.Join(home, ".local/bin"), filepath.Join(home, "bin")}, string(os.PathListSeparator)))
+			t.Setenv("PATHEXT", ".EXE;.CMD")
+			before := tree(t, home)
+			opts := []string{"setup", "--tool", "codex", "--command-mode", mode}
+			preview := query(t, 0, append(opts, "--dry-run")...)
+			sameTree(t, home, before)
+			applied := query(t, 0, append(opts, "--yes")...)
+			for _, r := range []result{preview, applied} {
+				if m := r.Plan.Manager; m.OnPath || m.Mode == "bin" || m.Mode == "local-bin" {
+					t.Fatal(m)
+				}
+			}
+			for _, name := range []string{".local", "bin"} {
+				if _, err := os.Lstat(filepath.Join(home, name)); !os.IsNotExist(err) {
+					t.Fatal(name, err)
+				}
+			}
+			query(t, 0, "uninstall")
+			sameTree(t, home, before)
+		})
 	}
-	query(t, 0, "uninstall")
-	sameTree(t, home, before)
-	plan := query(t, 0, "setup", "--tool", "codex", "--command-mode", "recommended", "--dry-run")
-	if plan.Plan.Manager.Mode != "bin" {
-		t.Fatal(plan.Plan.Manager)
-	}
-	sameTree(t, home, before)
-	wizard(t, "y\n", "--tool", "codex")
-	m := query(t, 0, "doctor").Plan.Manager
-	if m.Resolved != m.Entry || !m.OnPath || m.Mode != "bin" || len(m.Entries) != 1 {
-		t.Fatal(m)
-	}
-	query(t, 0, "uninstall")
-	sameTree(t, home, before)
 }
 
 func TestBashSwitchKeepsBinAndReversibleEntries(t *testing.T) {
@@ -211,7 +213,7 @@ func TestExecScopedEnvironmentAndLiteralArguments(t *testing.T) {
 	}
 	containsAll(t, call(t, 0, "exec", "--", "dev-workflows", "version", "--json"), `"version"`)
 	queryPath := []string{"exec", "--", "/bin/sh", "-c", `printf '%s' "$PATH"`}
-	t.Setenv("PATH", filepath.Join(home, ".local/bin")+":"+oldPath)
+	t.Setenv("PATH", filepath.Join(home, ".dev-workflows/bin")+":"+oldPath)
 	if got := call(t, 0, queryPath...); got != os.Getenv("PATH") {
 		t.Fatal(got)
 	}

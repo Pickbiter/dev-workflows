@@ -32,7 +32,7 @@ func TestCommandAccessDoesNotRunUnverifiedPrograms(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(personal, name), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	primary := filepath.Join(home, ".local", "bin")
+	primary := filepath.Join(home, ".dev-workflows", "manager")
 	t.Setenv("PATH", personal+string(os.PathListSeparator)+primary)
 	r = query(t, 1, "doctor", "--check-command")
 	if r.Access.Lookup != "conflict" || r.Access.Child != "not-run" {
@@ -198,7 +198,7 @@ func TestCommandCheckRequiresAWorkingChildOfTheSameVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := tree(t, home)
-	for _, d := range []string{".local/bin", ".dev-workflows/bin", "bin"} {
+	for _, d := range []string{".dev-workflows/manager", ".dev-workflows/bin", "bin"} {
 		t.Setenv("PATH", filepath.Join(home, d))
 		r := query(t, 0, "doctor", "--check-command")
 		if r.Access.Lookup != "available" || r.Access.Child != "passed" || r.Access.IDE != "unverified" {

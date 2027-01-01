@@ -8,6 +8,11 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     exit 2
 fi
 if (
+    if builtin alias dev-workflows >/dev/null 2>&1 ||
+        { builtin typeset -f dev-workflows >/dev/null 2>&1 &&
+          [ "$(builtin typeset -f dev-workflows)" != "${__dw016_function:-}" ]; }; then
+        set -- --shell-conflict "$@"
+    fi
     case "${BASH_SOURCE[0]}" in
         */*) exec "${BASH_SOURCE[0]%/*}/dev-workflows" setup --shell-setup "$@" ;;
         *) exec ./dev-workflows setup --shell-setup "$@" ;;

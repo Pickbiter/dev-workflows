@@ -64,7 +64,6 @@ func TestAutoDoesNotCreatePathFoldersChangeProfilesOrTakeOverACommand(t *testing
 					t.Fatal(err)
 				}
 			}
-			want := 0
 			switch tc {
 			case "writable":
 				if err := os.Chmod(bin, 0777); err != nil {
@@ -83,34 +82,35 @@ func TestAutoDoesNotCreatePathFoldersChangeProfilesOrTakeOverACommand(t *testing
 				paths = append(paths, other)
 				if tc == "would-displace" {
 					paths = append([]string{primary}, paths...)
-					want = 1
 				}
 			case "primary":
+				if err := os.MkdirAll(primary, 0700); err != nil {
+					t.Fatal(err)
+				}
 				paths = append(paths, primary)
 			case "off":
 				opts = append(opts, "--command-mode", "off")
 			}
 			t.Setenv("PATH", strings.Join(paths, string(os.PathListSeparator)))
 			before, outside := tree(t, home), tree(t, other)
-			r := query(t, want, opts...)
-			if r.Plan.Manager.Entry != "" {
-				t.Fatal(r.Plan.Manager)
+			r := query(t, 0, opts...)
+			m := r.Plan.Manager
+			if m.Path != ".dev-workflows/manager/dev-workflows" || (tc == "primary") != (m.Entry != "") || (tc == "primary") != m.OnPath {
+				t.Fatal(m)
 			}
-			if want == 0 {
-				if tc == "external" && !r.Plan.Manager.Shadowed {
-					t.Fatal("unknown command not reported")
-				}
-				if (tc == "primary") != r.Plan.Manager.OnPath {
-					t.Fatal(r.Plan.Manager)
-				}
-				text := call(t, 0, "doctor")
-				if tc == "primary" {
-					containsAll(t, text, "dev-workflows doctor")
-				} else {
-					containsAll(t, text, `"$HOME/.local/bin/dev-workflows" doctor`)
-				}
-				query(t, 0, "uninstall")
+			if (tc == "external" || tc == "would-displace" || tc == "same-name" || tc == "symlink") && (!m.Shadowed || m.Activation != "" || m.Conflict == "") {
+				t.Fatal("unknown command not protected", m)
 			}
+			out := call(t, 0, "doctor")
+			if tc == "primary" {
+				if m.Entry != ".local/bin/dev-workflows" {
+					t.Fatal(m)
+				}
+				containsAll(t, out, "dev-workflows doctor")
+			} else {
+				containsAll(t, out, `"$HOME/.dev-workflows/manager/dev-workflows" doctor`)
+			}
+			query(t, 0, "uninstall")
 			sameTree(t, home, before)
 			sameTree(t, other, outside)
 			empty(t, ".")
@@ -187,10 +187,10 @@ func TestOptInRefusesForeignOrRedirectedProfile(t *testing.T) {
 
 func TestSuggestedCommandsUseWorkingLocations(t *testing.T) {
 	home := sandbox(t)
-	prefix := `"$HOME/.local/bin/dev-workflows" `
+	prefix := `"$HOME/.dev-workflows/manager/dev-workflows" `
 	local := "./dev-workflows "
 	if runtime.GOOS == "windows" {
-		prefix = `& "$HOME\.local\bin\dev-workflows.exe" `
+		prefix = `& "$HOME\.dev-workflows\manager\dev-workflows.exe" `
 		local = `.\dev-workflows.exe `
 	}
 	for _, f := range []string{".codex/AGENTS.md", ".claude/rules/dev-workflows.md"} {
@@ -219,7 +219,7 @@ func TestSuggestedCommandsUseWorkingLocations(t *testing.T) {
 		t.Fatal(err)
 	}
 	containsAll(t, call(t, 0, "doctor"), prefix+"update --tool codex --guidance auto --dry-run")
-	t.Setenv("PATH", filepath.Join(home, ".local/bin"))
+	t.Setenv("PATH", filepath.Join(home, ".dev-workflows/bin"))
 	containsAll(t, call(t, 0, "doctor"), "dev-workflows guidance", "dev-workflows optimize --dry-run")
 	t.Setenv("PATH", t.TempDir())
 	writeLocal(t, home, standaloneProgress, []byte("local edit"))
@@ -244,7 +244,14 @@ func TestRelativePathEntryCannotBeDisplaced(t *testing.T) {
 		t.Fatal(r.Plan.Manager)
 	}
 	t.Setenv("PATH", filepath.Join(home, ".local/bin")+":.")
-	query(t, 1, "install", "--manager-only")
+	r = query(t, 0, "install", "--manager-only")
+	if !r.Plan.Manager.Shadowed || r.Plan.Manager.Activation != "" {
+		t.Fatal(r.Plan.Manager)
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".local")); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	query(t, 0, "uninstall")
 	empty(t, bin)
 	if data, err := os.ReadFile("dev-workflows"); err != nil || string(data) != "keep" {
 		t.Fatal(err)

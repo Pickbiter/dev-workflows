@@ -73,18 +73,9 @@ func (p Plan) commit(home *os.Root) error {
 		return err
 	}
 	defer unlock()
-	if !b.recovering {
+	if !b.recovering || b.protectNames {
 		if err := b.checkTargets(true); err != nil {
 			return err
-		}
-	} else {
-		// A late personal login file must survive interrupted removal too.
-		for _, step := range b.steps {
-			if step.Path == ".bash_profile" && step.Before == nil && step.next != nil {
-				if err := checkLogin(home); err != nil {
-					return err
-				}
-			}
 		}
 	}
 	if err := b.profiles.verify(home); err != nil {

@@ -41,12 +41,15 @@ var managerPins015 []byte
 //go:embed managers016.json
 var managerPins016 []byte
 
+//go:embed managers017.json
+var managerPins017 []byte
+
 func previousManager(hash string) bool {
-	return pinnedManager("0.1.3", hash) || pinnedManager("0.1.4", hash) || pinnedManager("0.1.5", hash) || pinnedManager("0.1.6", hash)
+	return pinnedManager("0.1.3", hash) || pinnedManager("0.1.4", hash) || pinnedManager("0.1.5", hash) || pinnedManager("0.1.6", hash) || pinnedManager("0.1.7", hash)
 }
 
 func pinnedManager(version, hash string) bool {
-	data := map[string][]byte{"0.1.3": managerPins013, "0.1.4": managerPins014, "0.1.5": managerPins015, "0.1.6": managerPins016}[version]
+	data := map[string][]byte{"0.1.3": managerPins013, "0.1.4": managerPins014, "0.1.5": managerPins015, "0.1.6": managerPins016, "0.1.7": managerPins017}[version]
 	var pins map[string][]string
 	return json.Unmarshal(data, &pins) == nil && slices.Contains(pins[runtime.GOOS+"-"+runtime.GOARCH], hash)
 }
@@ -58,6 +61,9 @@ type CommandEntry struct {
 }
 
 type Manager struct {
+	// Conflict is a reason, never a copy of the user's PATH or profile.
+	Conflict    string             `json:"commandConflict,omitempty"`
+	EntryState  string             `json:"entryState,omitempty"`
 	Entries     []CommandEntry     `json:"entries,omitempty"`
 	Notices     []string           `json:"notices,omitempty"`
 	Path        string             `json:"path"`
@@ -89,6 +95,10 @@ type state struct {
 	Profiles      Profiles   `json:"profiles,omitempty"`
 	UserPath      *pathProof `json:"userPath,omitempty"`
 	ExtraModes    []string   `json:"additionalCommandModes,omitempty"`
+	// An old "off" installation had a manager at the public path even
+	// without activation. Keep its verified path until an explicit reset.
+	Compat      bool   `json:"legacyManagerEntry,omitempty"`
+	HookVersion string `json:"hookVersion,omitempty"`
 }
 
 type envelope struct {
@@ -113,7 +123,7 @@ func decode(raw []byte, v any) error {
 }
 
 func validStateVersion(c skills.Catalog, version string) bool {
-	return version == c.Version || (c.Version == "0.1.7" && (version == "0.1.3" || version == "0.1.4" || version == "0.1.5" || version == "0.1.6"))
+	return version == c.Version || c.Version == "0.1.8" && slices.Contains([]string{"0.1.3", "0.1.4", "0.1.5", "0.1.6", "0.1.7"}, version)
 }
 
 func readState(c skills.Catalog, raw []byte) (state, error) {
@@ -131,10 +141,16 @@ func readState(c skills.Catalog, raw []byte) (state, error) {
 		return s, fmt.Errorf("未知的管理命令入口")
 	}
 	for i, extra := range s.ExtraModes {
-		if s.Version != "0.1.7" || s.CommandMode == "" || s.CommandMode == "off" || extra == "off" || extra == s.CommandMode ||
+		if s.Version < "0.1.7" || s.CommandMode == "" || s.CommandMode == "off" || extra == "off" || extra == s.CommandMode ||
 			!validStoredMode(s.Version, extra) || slices.Contains(s.ExtraModes[:i], extra) {
 			return s, fmt.Errorf("附加命令入口登记异常")
 		}
+	}
+	if s.Compat && (s.Version != "0.1.8" || s.CommandMode != "off") {
+		return s, fmt.Errorf("旧版兼容入口登记异常")
+	}
+	if s.HookVersion != "" && (s.Guidance[adapters.Codex] != "session-start" || !validStateVersion(c, s.HookVersion) || s.HookVersion >= s.Version || !slices.Contains(s.modes(), "local-bin")) {
+		return s, fmt.Errorf("旧版 Codex 钩子入口登记异常")
 	}
 	if slices.Contains(s.modes(), "user-path") != (s.UserPath != nil) || s.UserPath != nil && !s.UserPath.valid() {
 		return s, fmt.Errorf("未知的用户 PATH 登记")
@@ -174,11 +190,25 @@ func readState(c skills.Catalog, raw []byte) (state, error) {
 	return s, nil
 }
 
-func managerPath() string {
+// The private executable is never installed into a general-purpose PATH
+// directory. Older releases used the public path as the actual manager.
+func managerPath() string { return commandName(baseDir + "/manager") }
+
+func commandName(dir string) string {
+	name := dir + "/dev-workflows"
 	if runtime.GOOS == "windows" {
-		return ".local/bin/dev-workflows.exe"
+		name += ".exe"
 	}
-	return ".local/bin/dev-workflows"
+	return name
+}
+
+func oldManagerPath() string { return commandName(".local/bin") }
+
+func managerPathFor(version string) string {
+	if version != "" && version < "0.1.8" {
+		return oldManagerPath()
+	}
+	return managerPath()
 }
 
 // An explicitly installed manager with no selected clients is healthy.
@@ -188,9 +218,9 @@ func HasState(root *os.Root) bool {
 	return fi != nil || err != nil
 }
 
-func managerInfo(home *os.Root) *Manager {
-	name := filepath.Join(home.Name(), managerPath())
-	m := &Manager{Path: managerPath(), Status: "absent"}
+func managerInfo(home *os.Root, version string) *Manager {
+	name := filepath.Join(home.Name(), managerPathFor(version))
+	m := &Manager{Path: managerPathFor(version), Status: "absent"}
 	m.OnPath = onPath(filepath.Dir(name))
 	if found, err := LookCommand(); err == nil || errors.Is(err, exec.ErrDot) {
 		a, ae := os.Stat(found)
@@ -222,7 +252,7 @@ func executable() ([]byte, error) {
 
 func (p *Plan) manager(s *state, want bool) error {
 	root := p.batch.root
-	m := managerInfo(root)
+	m := managerInfo(root, s.Version)
 	p.Manager = m
 	p.batch.oldManager = s.Manager
 	cmd := p.batch.command
@@ -245,11 +275,7 @@ func (p *Plan) manager(s *state, want bool) error {
 			return err
 		}
 		if m.OnPath && m.Shadowed {
-			found, err := LookCommand()
-			first := pathPosition(filepath.Dir(found))
-			if err != nil || first < 0 || first > pathPosition(filepath.Join(root.Name(), ".local", "bin")) {
-				return fmt.Errorf("新管理器会抢先解析现有命令 %s，已停止。请先核对 PATH 或已有安装", found)
-			}
+			return fmt.Errorf("管理器私有目录已在 PATH 且存在同名命令，请先核对路径")
 		}
 		data, err := executable()
 		if err != nil {
@@ -277,10 +303,19 @@ func (p *Plan) manager(s *state, want bool) error {
 		if err != nil {
 			return err
 		}
-		m.Status = "update"
+		// Keep the old bytes for the *same* transaction that converts the
+		// registered public manager into a forwarder, or explicitly retires it.
+		if err := checkParents(root, managerPath(), true); err != nil {
+			return err
+		}
+		if st, err := inspect(root, managerPath()); err != nil || st != nil {
+			return fmt.Errorf("私有管理器路径 ~/%s 已被占用或无法核实，保留原状", managerPath())
+		}
+		p.batch.migrating = prev
+		m.Status, m.Path = "update", managerPath()
 		m.Version = p.catalog.Version
 		s.Manager = digest(data)
-		return p.stage(m.Path, prev, &image{data, 0700})
+		return p.stage(m.Path, nil, &image{data, 0700})
 	}
 	if !want && cmd == "uninstall" {
 		if runtime.GOOS == "windows" {

@@ -52,7 +52,7 @@ func guidanceFiles(home, version, method string) []file {
 	case "session-start":
 		// An explicit opt-in only. Quote a fixed absolute path, ignore stdin
 		// and use neither PATH nor project-provided executables.
-		bin := filepath.Join(home, managerPath())
+		bin := filepath.Join(home, managerPathFor(version))
 		cmd := "'" + strings.ReplaceAll(bin, "'", "'\"'\"'") + "' guidance"
 		raw, _ := json.MarshalIndent(map[string]any{"hooks": map[string]any{"SessionStart": []any{
 			map[string]any{"hooks": []any{map[string]string{"type": "command", "command": cmd}}},
@@ -108,6 +108,9 @@ func (profiles Profiles) availableGuidance(home *os.Root, t Tool, method string,
 }
 
 func (s state) guidanceVersion(t Tool) string {
+	if t == adapters.Codex && s.HookVersion != "" {
+		return s.HookVersion
+	}
 	if t == adapters.Cursor && s.CursorVersion != "" {
 		return s.CursorVersion
 	}
@@ -158,6 +161,9 @@ func (p *Plan) guidance(s *state, t Tool, preference string, hook bool) error {
 				}
 			}
 			delete(s.Guidance, t)
+			if t == adapters.Codex {
+				s.HookVersion = ""
+			}
 			if t == adapters.Cursor {
 				s.CursorVersion = ""
 			}
@@ -166,14 +172,18 @@ func (p *Plan) guidance(s *state, t Tool, preference string, hook bool) error {
 		}
 		// Only migrate the plugin for an explicitly selected client. A
 		// partial upgrade must leave other clients' entries byte-for-byte intact.
-		if p.batch.command == "update" && version != p.catalog.Version && method == "local-plugin" {
-			migrated := guidanceFiles(root.Name(), p.catalog.Version, method)
+		if p.batch.command == "update" && version != p.catalog.Version && (method == "local-plugin" || method == "session-start") {
+			migrated := p.batch.profiles.guidance(root.Name(), p.catalog.Version, method)
 			for i, f := range files {
 				if err := p.change(f.name, f.data, migrated[i].data); err != nil {
 					return err
 				}
 			}
-			s.CursorVersion = ""
+			if method == "session-start" {
+				s.HookVersion = ""
+			} else {
+				s.CursorVersion = ""
+			}
 			g.Status = "update"
 		} else {
 			for _, f := range files {

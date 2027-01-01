@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the real offline 0.1.0–0.1.6 releases in disposable profiles."""
+"""Exercise the real offline 0.1.0–0.1.7 releases in disposable profiles."""
 
 import argparse
 from hashlib import sha256
@@ -14,6 +14,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = json.loads((ROOT / "skills/catalog.json").read_bytes())["version"]
 EXE = "dev-workflows.exe" if os.name == "nt" else "dev-workflows"
+MANAGED = ("0.1.3", "0.1.4", "0.1.5", "0.1.6", "0.1.7")
 TOOLS = ["--tool", "codex", "--tool", "claude-code", "--tool", "cursor", "--pack", "all"]
 
 
@@ -38,7 +39,7 @@ def unpack(base, dist, version, target):
     program.parent.mkdir()
     with ZipFile(archive) as package:
         check(package.testzip() is None, archive.name)
-        program.write_bytes(package.read(f"{archive.stem}/{EXE}" if version == "0.1.6" else EXE))
+        program.write_bytes(package.read(f"{archive.stem}/{EXE}" if version in ("0.1.6", "0.1.7") else EXE))
     program.chmod(0o700)
     return program
 
@@ -47,7 +48,7 @@ def verify(binary, dist, version, target):
     with tempfile.TemporaryDirectory(prefix="workflows-old-") as td:
         base = Path(td).resolve()
         old = unpack(base, dist, version, target)
-        if version in ("0.1.3", "0.1.4", "0.1.5", "0.1.6"):
+        if version in MANAGED:
             pins = json.loads((ROOT / f"internal/install/managers{version.replace('.', '')}.json").read_bytes())
             check(sha256(old.read_bytes()).hexdigest() == pins[target][0], "unrecognized previous release")
         project, home = base / "empty-project", base / "profile with spaces"
@@ -83,16 +84,23 @@ def verify(binary, dist, version, target):
         check(diagnosis["status"] == "outdated", "old version misdiagnosed")
         before = diagnosis["plan"]
         check({e["receiptVersion"] for e in before["entries"]} == {version}, "wrong old receipts")
-        check(len(before["entries"]) == 15 and before["manager"]["status"] == ("installed" if version in ("0.1.3", "0.1.4", "0.1.5", "0.1.6") else "absent"), "incomplete old installation")
+        check(len(before["entries"]) == 15 and before["manager"]["status"] == ("installed" if version in MANAGED else "absent"), "incomplete old installation")
         args = ["update", "--version", VERSION, "--guidance", "auto"]
         preview = run(*args, "--dry-run")["plan"]
         check(tree(home) == baseline, "dry-run changed profile")
         plan = run(*args)["plan"]
         check(plan["changes"] == preview["changes"] and plan["checkpoint"] == "save", "plan drift")
-        check(plan["updatedFiles"] == {"0.1.2": 15, "0.1.3": 18, "0.1.4": 18, "0.1.5": 19, "0.1.6": 19 + int(os.name == "nt")}.get(version, 51), f"unexpected replacements {plan['updatedFiles']}")
-        check(plan["newFiles"] == {"0.1.0": 14, "0.1.3": 3, "0.1.4": 3, "0.1.5": 2, "0.1.6": 1}.get(version, 9), f"unexpected additions {plan['newFiles']}")
+        check(plan["updatedFiles"] == {"0.1.2": 15, "0.1.3": 18, "0.1.4": 18, "0.1.5": 19, "0.1.6": 20, "0.1.7": 20}.get(version, 51), f"unexpected replacements {plan['updatedFiles']}")
+        check(plan["newFiles"] == {"0.1.0": 14, "0.1.3": 4, "0.1.4": 4, "0.1.5": 3, "0.1.6": 2, "0.1.7": 2}.get(version, 9), f"unexpected additions {plan['newFiles']}")
         manager = home / plan["manager"]["path"]
+        check(manager == home / ".dev-workflows/manager" / EXE, "manager path")
         check(manager.read_bytes() == binary.read_bytes(), "manager mismatch")
+        former = home / ".local/bin" / EXE
+        if version in MANAGED:
+            check(run("version", program=former)["version"] == VERSION, "former path broke")
+            run("doctor", "--check-command", program=former)
+        else:
+            check(not former.parent.exists(), "unexpected public directory")
         report = run("doctor", program=manager)
         check(report["status"] == "installed", "installation misdiagnosed")
         installed = report["plan"]
@@ -119,10 +127,10 @@ def verify(binary, dist, version, target):
         run("rollback")
         check(tree(home) == baseline, f"{version} rollback differs in modes, files or directories")
         run("doctor", program=old)
-        if version in ("0.1.3", "0.1.4", "0.1.5", "0.1.6"):
-            check(run("version", program=manager)["version"] == version, "manager rollback")
+        if version in MANAGED:
+            check(run("version", program=former)["version"] == version, "manager rollback")
         # Legacy users opt in explicitly. Test that a default update omits rules.
-        if version in ("0.1.3", "0.1.4", "0.1.5", "0.1.6"):
+        if version in MANAGED:
             # A scoped manager migration must not rewrite Cursor's independent plugin.
             plugin = home / ".cursor/plugins/local/dev-workflows-guidance"
             old_plugin = tree(plugin)
@@ -133,13 +141,65 @@ def verify(binary, dist, version, target):
             check(tree(home) == baseline, "partial migration rollback mismatch")
         run("update")
         plain = run("doctor", program=manager)["plan"]
-        check(all(g["status"] == ("installed" if version in ("0.1.3", "0.1.4", "0.1.5", "0.1.6") else "off") for g in plain["guidance"]),
+        check(all(g["status"] == ("installed" if version in MANAGED else "off") for g in plain["guidance"]),
               "old guidance preference changed")
         run("uninstall", program=manager if os.name != "nt" else binary)
         left = tree(home)
         check(all(left.get(k) == v for k, v in original.items()), "original files changed")
         check({k for k, (_, digest) in left.items() if digest} == set(fixtures), "managed files remain")
-        if version in ("0.1.4", "0.1.5", "0.1.6"):
+        if version == "0.1.7":
+            # A dormant personal command must block migration of the public
+            # manager even when the current process can only see the old one.
+            run("install", "--manager-only", program=old)
+            personal = home / "bin" / EXE
+            personal.parent.mkdir(mode=0o700, exist_ok=True)
+            personal.write_bytes(b"personal")
+            personal.chmod(0o700)
+            original_pair = tree(home)
+            run("update", "--dry-run", code=1)
+            run("update", code=1)
+            check(tree(home) == original_pair, "conflict was silently migrated")
+            choice = ["update", "--command-mode", "off"]
+            run(*choice, "--dry-run")
+            check(tree(home) == original_pair, "migration preview wrote files")
+            run(*choice)
+            check(personal.read_bytes() == b"personal" and not former.exists(), "wrong conflicting entry")
+            check(run("version", program=manager)["version"] == VERSION, "missing private replacement")
+            current = tree(home)
+            run("rollback", code=1)
+            check(tree(home) == current, "restored old manager ahead of a personal program")
+            run("uninstall")
+            personal.unlink()
+            personal.parent.rmdir()
+            check(tree(home) == left, "conflict left files")
+
+            if os.name != "nt":
+                # A user with a project/team AGENTS.md can opt into a hook.
+                # Partial migrations must keep it usable without rewriting it.
+                team = home / ".codex/AGENTS.md"
+                team.write_text("team\n", encoding="utf-8")
+                run("install", "--tool", "codex", "--tool", "claude-code", "--codex-hook", program=old)
+                hook = home / ".codex/hooks.json"
+                prior = tree(home)
+                original_hook = hook.read_bytes()
+                check(str(former).encode() in original_hook, "wrong legacy hook")
+                run("update", "--tool", "claude-code", "--command-mode", "off", code=1)
+                check(tree(home) == prior, "orphaned Codex hook")
+                run("update", "--tool", "claude-code")
+                check(hook.read_bytes() == original_hook and former.exists(), "partial hook migration")
+                run("doctor", program=manager)
+                run("rollback")
+                check(tree(home) == prior, "partial hook rollback")
+                run("update")
+                check(str(manager).encode() in hook.read_bytes(), "hook did not move to private manager")
+                run("doctor", program=manager)
+                run("rollback")
+                check(tree(home) == prior, "hook rollback")
+                run("uninstall", program=old)
+                team.unlink()
+                check(tree(home) == left, "hook left files")
+
+        if version in MANAGED[1:]:
             # A user who opted out in 0.1.4 should not receive a new shell
             # entry just because the activation script was introduced.
             run("install", "--manager-only", "--command-mode", "off", program=old)
@@ -152,7 +212,7 @@ def verify(binary, dist, version, target):
             check(tree(home) == disabled, "disabled command rollback mismatch")
             run("uninstall", program=old)
             check(tree(home) == left, "disabled command cleanup mismatch")
-        if version in ("0.1.5", "0.1.6"):
+        if version in MANAGED[2:]:
             # Migrate only the old generated loader. A personal edit must
             # block both the migration and the reverse transaction.
             shell = "pwsh" if os.name == "nt" else "bash"
@@ -208,7 +268,7 @@ def main():
     arch = {"aarch64": "arm64", "x86_64": "amd64"}.get(machine, machine)
     parser.add_argument("--target", default=f"{platform.system().lower()}-{arch}")
     args = parser.parse_args()
-    for version in ("0.1.0", "0.1.1", "0.1.2", "0.1.3", "0.1.4", "0.1.5", "0.1.6"):
+    for version in ("0.1.0", "0.1.1", "0.1.2", *MANAGED):
         verify(args.binary.resolve(strict=True), args.dist.resolve(strict=True), version, args.target)
 
 

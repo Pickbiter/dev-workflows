@@ -133,7 +133,9 @@ func setupScope(w io.Writer, r result, c skills.Catalog, o *options) {
 		}
 		if p.Manager != nil {
 			fmt.Fprintln(w, "\n命令可用范围 · c 1 推荐安装 · c 2 仅临时启用 · c 3 仅管理器和技能")
-			if o.commandMode == "" {
+			if p.Manager.Shadowed && p.Manager.Mode == "off" && p.Manager.EntryState != "compat" {
+				fmt.Fprintln(w, "  当前选择 · 保留同名入口，仅安装私有管理器和技能。")
+			} else if o.commandMode == "" {
 				if p.Manager.Status == "create" {
 					fmt.Fprintln(w, "  当前选择 · 推荐安装，确认后仅新增下列安全入口，保留已有启动文件。")
 				} else {
@@ -142,7 +144,7 @@ func setupScope(w io.Writer, r result, c skills.Catalog, o *options) {
 			} else {
 				fmt.Fprintln(w, "  当前选择 · "+o.commandMode)
 			}
-			printManager(w, *p.Manager, true)
+			printManager(w, *p.Manager, true, false)
 			showCommands(w, *p.Manager, o.shellSetup)
 			printPathAction(w, p.UserPath, true)
 		}
@@ -164,7 +166,8 @@ func askSetup(lines *bufio.Scanner, w io.Writer, r result, c skills.Catalog, o *
 			}
 		}
 	}
-	fmt.Fprintln(w, "\nt 1,3 选客户端 · p 4,5 选能力包 · c 管理命令 · d 明细\ng keep 保留约定且不新增 · g off 停用并移除托管约定 · g 查看更多选项")
+	fmt.Fprintln(w, "i vscode、i cursor、i all 或 i off · 可选的独立 IDE 启动脚本，仅写入 ~/.dev-workflows/launchers。")
+	fmt.Fprintln(w, "\nt 1,3 选客户端 · p 4,5 选能力包 · c 管理命令 · i IDE 启动脚本 · d 明细\ng keep 保留约定且不新增 · g off 停用并移除托管约定 · g 查看更多选项")
 	for {
 		if problem == nil {
 			fmt.Fprint(w, "输入 y 安装并复核，回车或 q 取消，也可调整选择 > ")
@@ -246,6 +249,13 @@ func askSetup(lines *bufio.Scanner, w io.Writer, r result, c skills.Catalog, o *
 				o.codexHook = false
 			}
 			return revise
+		case "i":
+			if len(values) != 1 || !install.ValidIDELauncher(values[0]) {
+				fmt.Fprintln(w, "选择 i vscode、i cursor、i all 或 i off。需完全退出编辑器后再启动。")
+				continue
+			}
+			o.ideLauncher = values[0]
+			return revise
 		case "c":
 			mode := strings.Join(values, ",")
 			if mapped := map[string]string{"1": "recommended", "2": "temporary", "3": "off"}[mode]; mapped != "" {
@@ -286,16 +296,16 @@ func showCommands(w io.Writer, m install.Manager, sourced bool) {
 	if m.OnPath || slices.ContainsFunc(m.Entries, func(e install.CommandEntry) bool {
 		return e.Action == "create" && (strings.HasSuffix(e.Path, "/dev-workflows") || strings.HasSuffix(e.Path, "/dev-workflows.exe"))
 	}) {
-		fmt.Fprintln(w, "  新终端、脚本和 IDE 需继承相同命令目录。安装后请分别运行 dev-workflows doctor --check-command。")
-		return
-	}
-	if sourced {
+		fmt.Fprintln(w, "  个人目录中的转发入口可供继承该 PATH 的脚本和 IDE 使用。另开终端后请运行 dev-workflows doctor --check-command。")
+	} else if sourced {
 		fmt.Fprintln(w, "  当前终端 · 启用时在本进程 PATH 末尾追加 ~/.dev-workflows/bin，脚本等子进程可继承。保留同名入口。")
 	} else {
 		fmt.Fprintln(w, "  独立程序无法修改父终端。完成后按提示加载启用脚本，临时启用当前终端与子进程。")
 	}
-	if len(m.Entries) == 0 || m.EntryAction == "remove" {
-		fmt.Fprintln(w, "  新窗口 · 暂无可用的命令目录。输入 c 查看持久启用选项。独立脚本可由管理器 exec -- 启动。")
+	if !m.OnPath && !slices.ContainsFunc(m.Entries, func(e install.CommandEntry) bool {
+		return e.Action != "remove" && e.Mode != "ide-vscode" && e.Mode != "ide-cursor"
+	}) {
+		fmt.Fprintln(w, "  新窗口 · 未新增持久入口。已有配置可能在登录时改变 PATH，请在新窗口验证。独立脚本可由管理器 exec -- 启动。")
 	}
 	fmt.Fprintln(w, "  独立启动的 IDE · 未验证。请在目标环境运行 dev-workflows doctor --check-command。")
 }

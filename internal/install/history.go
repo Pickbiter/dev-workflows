@@ -27,6 +27,7 @@ var legacy = func() map[string]map[string]string {
 	m["0.1.4"] = m["0.1.2"]
 	m["0.1.5"] = m["0.1.2"]
 	m["0.1.6"] = m["0.1.2"]
+	m["0.1.7"] = m["0.1.2"]
 	return m
 }()
 

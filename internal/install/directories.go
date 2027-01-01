@@ -80,7 +80,7 @@ func (b *batch) directories(c skills.Catalog, reg inventory, s *state, keep bool
 	retained := map[string]bool{}
 	mark := func(name string) { parents(name, func(dir string) { retained[dir] = true }) }
 	if keep {
-		mark(managerPath())
+		mark(managerPathFor(s.Version))
 		if s.Session {
 			mark(activation().name)
 			if s.Version >= "0.1.6" {

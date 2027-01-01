@@ -49,8 +49,8 @@ python3 -B scripts/verify-clients.py
 - Go 的并发或写入逻辑有改动时，在支持竞态检测的系统上运行 `go test -race ./...`，需要本机 C 编译器。
 - 改动技能的内容或分包时，同步维护 [catalog.json](skills/catalog.json)、[选择样本](tests/routing.json)和[行为样本](tests/behavior.json)。用独立新会话复验有代表性的请求，记录实际加载的技能和工具调用。
 - 原生客户端验证需要显式指定本机 CLI 路径。`scripts/verify-guidance.py` 在本地回环接口检查约定是否加载，详见[验收记录](docs/acceptance.md)。
-- macOS 可选运行 `python3 -B scripts/verify-vscode.py --app "/Applications/Visual Studio Code.app/Contents/MacOS/Code"`。复验 Cursor 时，将 `--app` 的参数替换为 `"/Applications/Cursor.app/Contents/MacOS/Cursor"`。脚本从已校验的本机 ZIP 安装，依次打开六个隔离的测试窗口，覆盖推荐安装后的独立启动、继承临时 PATH、已有 `~/.local/bin`、已有 `~/bin` 后新增 Bash、`exec --` 启动和缺少入口的场景。每次使用独立数据、扩展目录和空项目，验证后卸载并退出测试实例。
-- 升级测试 `python3 -B scripts/verify-lifecycle.py` 需要先在 `dist/0.1.0`、`dist/0.1.1`、`dist/0.1.2`、`dist/0.1.3`、`dist/0.1.4`、`dist/0.1.5` 和 `dist/0.1.6` 准备本机平台的原始试点 ZIP 和校验文件。这些旧包不随源码提供。缺少旧包时请注明未验证范围。
+- macOS 可选运行 `python3 -B scripts/verify-vscode.py --app "/Applications/Visual Studio Code.app/Contents/MacOS/Code"`。复验 Cursor 时，将 `--app` 的参数替换为 `"/Applications/Cursor.app/Contents/MacOS/Cursor"`。脚本从已校验的本机 ZIP 安装，依次打开七个隔离的测试窗口，覆盖推荐安装后的独立启动、继承临时 PATH、已有 `~/.local/bin`、已有 `~/bin` 后新增 Bash、`exec --` 启动、独立启动脚本和缺少入口的场景。可用场景分别检查扩展宿主、集成终端及进程任务。每次使用独立数据、扩展目录和空项目，验证后卸载并退出测试实例。
+- 升级测试 `python3 -B scripts/verify-lifecycle.py` 需要先在 `dist/0.1.0`、`dist/0.1.1`、`dist/0.1.2`、`dist/0.1.3`、`dist/0.1.4`、`dist/0.1.5`、`dist/0.1.6` 和 `dist/0.1.7` 准备本机平台的原始试点 ZIP 和校验文件。这些旧包不随源码提供。缺少旧包时请注明未验证范围。
 
 ## 提交改动
 

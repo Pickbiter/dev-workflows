@@ -54,8 +54,10 @@ setup   显示范围，确认后安装并复核。--yes 跳过交互，--dry-run
 --command-mode 适用于 setup/install/update。recommended 推荐入口，temporary 仅临时，
         auto 复用安全命令目录，off 停用附加入口。具体入口可用逗号组合或重复指定。
         zsh、zsh-login、bash、bash-login、pwsh、powershell 只新建缺失的启动文件。可选已有
-        个人目录 tools-bin、scripts-bin、commands。Linux 可选 environment，
+        个人目录 local-bin、tools-bin、scripts-bin、commands。Linux 可选 environment，
         Windows 可选 user-path（须明确确认）。不改已有启动文件或系统 PATH。
+--ide-launcher vscode|cursor|all|off  仅在私有目录创建或移除可选的编辑器启动脚本。
+--environment terminal|script|ide-terminal|ide  标明本次 doctor --check-command 所在环境。
 --check-command 仅 doctor。验证当前进程查找结果，实际启动已核实的命令检查版本。
         建议在新终端、脚本和 IDE 的独立进程任务中分别执行。
 optimize  仅整理当前版本的 Cursor 独立副本，支持回滚。
@@ -74,23 +76,25 @@ uninstall  不指定范围时移除全部已登记内容，包括管理器。先
   ./dev-workflows install --scope user --tool all --pack all --dry-run
   ./dev-workflows install --tool codex --pack engineering --pack quality
   ./dev-workflows doctor --tool codex
-  ./dev-workflows update --version 0.1.7 --guidance auto --dry-run
+  ./dev-workflows update --version 0.1.8 --guidance auto --dry-run
 
 仅支持本机用户级安装，不修改业务项目。`
 
 type options struct {
-	profileMode            string
-	command                string
-	tools, packs           []string
-	dryRun, json           bool
-	guidance, target       string
-	codexHook, managerOnly bool
-	commandMode            string
-	yes                    bool
-	shellSetup             bool
-	checkCommand           bool
-	shellPath              string
-	confirm                func(result) error
+	ideLauncher, environment string
+	shellConflict            bool
+	profileMode              string
+	command                  string
+	tools, packs             []string
+	dryRun, json             bool
+	guidance, target         string
+	codexHook, managerOnly   bool
+	commandMode              string
+	yes                      bool
+	shellSetup               bool
+	checkCommand             bool
+	shellPath                string
+	confirm                  func(result) error
 }
 
 type result struct {
@@ -125,6 +129,13 @@ func parse(args []string, c skills.Catalog) (options, error) {
 		if o.command == "doctor" {
 			set.BoolVar(&o.checkCommand, "check-command", false, "")
 			set.StringVar(&o.shellPath, "shell-path", "", "")
+			set.Func("environment", "", func(v string) error {
+				if o.environment != "" || !slices.Contains([]string{"terminal", "script", "ide", "ide-terminal"}, v) {
+					return errors.New("请选择一个运行环境，terminal、script、ide-terminal 或 ide")
+				}
+				o.environment = v
+				return nil
+			})
 		} else {
 			set.BoolVar(&o.dryRun, "dry-run", false, "")
 			set.BoolVar(&o.yes, "yes", false, "")
@@ -141,6 +152,7 @@ func parse(args []string, c skills.Catalog) (options, error) {
 		})
 		if o.command == "setup" {
 			set.BoolVar(&o.shellSetup, "shell-setup", false, "")
+			set.BoolVar(&o.shellConflict, "shell-conflict", false, "")
 		}
 		if o.command == "install" {
 			set.BoolVar(&o.managerOnly, "manager-only", false, "")
@@ -158,6 +170,13 @@ func parse(args []string, c skills.Catalog) (options, error) {
 			})
 		}
 		if o.command == "install" || o.command == "update" || o.command == "setup" {
+			set.Func("ide-launcher", "", func(v string) error {
+				if !install.ValidIDELauncher(v) || o.ideLauncher != "" {
+					return fmt.Errorf("请单独选择 vscode、cursor、all 或 off")
+				}
+				o.ideLauncher = v
+				return nil
+			})
 			set.Func("command-mode", "", func(v string) error {
 				if v == "" {
 					return errors.New("缺少命令入口")
@@ -198,6 +217,12 @@ func parse(args []string, c skills.Catalog) (options, error) {
 	set.BoolVar(&o.json, "json", false, "")
 	if err := set.Parse(args[1:]); err != nil {
 		return o, err
+	}
+	if o.environment != "" && !o.checkCommand {
+		return o, errors.New("--environment 仅用于 --check-command，请选择 terminal、script、ide-terminal 或 ide")
+	}
+	if o.shellConflict && !o.shellSetup {
+		return o, errors.New("仅限安装脚本传递当前终端的同名命令状态")
 	}
 	if o.shellPath != "" && !o.checkCommand {
 		return o, errors.New("--shell-path 仅用于 --check-command")
@@ -425,6 +450,7 @@ func (r *result) execute(o options, c skills.Catalog) error {
 	}
 	p := install.Prepare(root, c, install.Request{
 		Command: o.command, Tools: tools, Packs: o.packs, Guidance: o.guidance,
+		ShellConflict: o.shellConflict, IDELauncher: o.ideLauncher,
 		CodexHook: o.codexHook, ManagerOnly: o.managerOnly, CommandMode: o.commandMode, RecommendFresh: r.Command == "setup" && r.interactive, ProfileMode: o.profileMode,
 	})
 	for i, client := range r.Clients {
@@ -434,6 +460,7 @@ func (r *result) execute(o options, c skills.Catalog) error {
 	if o.command == "doctor" {
 		r.Status = diagnose(p, c)
 		r.Access = inspectAccess(p)
+		r.Access.Environment = o.environment
 	}
 	if p.Conflicts != 0 {
 		detail := "请核对列出的路径与来源，保留手工内容"
@@ -480,6 +507,9 @@ func (r *result) execute(o options, c skills.Catalog) error {
 		}
 	}
 	if err := p.Apply(root); err != nil {
+		if p.Manager != nil && p.Manager.EntryState == "disable-planned" {
+			p.Manager.EntryState = "disable-failed"
+		}
 		return fmt.Errorf("%s 未完成（%w）", o.command, err)
 	}
 	r.Applied = true
@@ -500,6 +530,9 @@ func (r *result) execute(o options, c skills.Catalog) error {
 	}
 	if p.Manager != nil {
 		p.Manager.Status = applied(p.Manager.Status)
+		if p.Manager.EntryState == "disable-planned" {
+			p.Manager.EntryState = "disabled"
+		}
 		p.Manager.EntryAction = applied(p.Manager.EntryAction)
 		for i := range p.Manager.Entries {
 			p.Manager.Entries[i].Action = applied(p.Manager.Entries[i].Action)
@@ -515,11 +548,20 @@ func (r *result) execute(o options, c skills.Catalog) error {
 		}
 		if p.Manager != nil {
 			p.Manager.OnPath = checked.Manager.OnPath
-			p.Manager.Shadowed = checked.Manager.Shadowed
+			p.Manager.Shadowed = checked.Manager.Shadowed || o.shellConflict
+			if !o.shellConflict {
+				p.Manager.Conflict = checked.Manager.Conflict
+			}
 			p.Manager.Activation = checked.Manager.Activation
 			p.Manager.Resolved = checked.Manager.Resolved
 		}
 		p.Optimizations = checked.Optimizations
+		r.Access = inspectAccess(checked)
+		r.Access.ActivationPending = o.shellSetup && !o.json && p.Manager != nil && p.Manager.Activation != "" && !p.Manager.Shadowed
+		if o.shellConflict {
+			r.Access.Lookup = "conflict"
+			r.Access.Path = ""
+		}
 	}
 	return nil
 }

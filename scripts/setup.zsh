@@ -7,7 +7,14 @@ if [[ $ZSH_EVAL_CONTEXT != *:file ]]; then
     printf '%s\n' '请在当前终端运行 source ./setup.zsh' >&2
     exit 2
 fi
-if "${${(%):-%N}:A:h}/dev-workflows" setup --shell-setup "$@"; then
+if (
+    if builtin alias dev-workflows >/dev/null 2>&1 ||
+        { builtin typeset -f dev-workflows >/dev/null 2>&1 &&
+          [ "$(builtin typeset -f dev-workflows)" != "${__dw016_function:-}" ]; }; then
+        set -- --shell-conflict "$@"
+    fi
+    exec "${${(%):-%N}:A:h}/dev-workflows" setup --shell-setup "$@"
+); then
     :
 else
     case "$?" in

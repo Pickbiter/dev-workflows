@@ -86,7 +86,7 @@ func (r result) print(w io.Writer) {
 		fmt.Fprintln(w, "  "+strings.Join(names, "  "))
 	}
 	if m := r.Plan.Manager; m != nil {
-		printManager(w, *m, r.DryRun)
+		printManager(w, *m, r.DryRun, r.Access != nil && r.Access.ActivationPending)
 		if r.Status == "outdated" {
 			fmt.Fprintf(w, "  已登记旧版本。请在新包解压目录运行 %s。\n", install.BundleCommand("update --dry-run"))
 		}
@@ -181,10 +181,23 @@ func clientHint(c adapters.Client) string {
 	}
 	return what + " · " + c.Evidence
 }
-func printManager(w io.Writer, m install.Manager, preview bool) {
+func printManager(w io.Writer, m install.Manager, preview, activating bool) {
 	fmt.Fprintf(w, "[%s] 管理器 · ~/%s\n", statusLabel(m.Status), m.Path)
 	if m.Mode == "off" {
-		fmt.Fprintln(w, "  附加命令入口已停用。")
+		switch {
+		case m.EntryState == "compat":
+			fmt.Fprintln(w, "  保留旧管理器完整路径的兼容入口，不启用会话或启动脚本。")
+		case m.EntryState == "disable-failed":
+			fmt.Fprintln(w, "  未完成入口停用，请运行 doctor 核对实际状态。")
+		case m.EntryState == "disable-planned" && !preview:
+			fmt.Fprintln(w, "  尚未停用附加命令入口。")
+		case preview && m.EntryState == "disable-planned":
+			fmt.Fprintln(w, "  确认后将停用附加命令入口，当前尚未变更。")
+		case preview:
+			fmt.Fprintln(w, "  本次不启用附加命令入口。")
+		default:
+			fmt.Fprintln(w, "  附加命令入口已停用。")
+		}
 	}
 	for _, e := range m.Entries {
 		status := statusLabel(e.Action)
@@ -196,7 +209,7 @@ func printManager(w io.Writer, m install.Manager, preview bool) {
 			continue
 		}
 		fmt.Fprintf(w, "  [%s] 附加命令入口 · ~/%s", status, e.Path)
-		if hint := map[string]string{"bash": "Bash 交互", "bash-login": "Bash 登录", "zsh": "Zsh 交互", "zsh-login": "Zsh 登录", "environment": "重新登录后由 systemd 用户服务继承"}[e.Mode]; hint != "" {
+		if hint := map[string]string{"local-bin": "个人命令目录", "ide-vscode": "VS Code 启动脚本", "ide-cursor": "Cursor 启动脚本", "bash": "Bash 交互", "bash-login": "Bash 登录", "zsh": "Zsh 交互", "zsh-login": "Zsh 登录", "environment": "重新登录后由 systemd 用户服务继承"}[e.Mode]; hint != "" {
 			fmt.Fprint(w, " · "+hint)
 		}
 		fmt.Fprintln(w)
@@ -206,7 +219,7 @@ func printManager(w io.Writer, m install.Manager, preview bool) {
 	}
 	if m.Status == "installed" || m.Status == "create" || m.Status == "update" || m.Status == "updated" {
 		if m.Shadowed {
-			fmt.Fprintln(w, "  PATH 中存在其他同名程序，保留原程序，请使用完整路径。")
+			fmt.Fprintln(w, "  已保留同名命令或不可核实的入口（"+m.Conflict+"），请使用管理器完整路径。")
 		}
 		if m.OnPath && !m.Shadowed {
 			if preview {
@@ -221,8 +234,8 @@ func printManager(w io.Writer, m install.Manager, preview bool) {
 		} else {
 			fmt.Fprintln(w, "  技能可独立使用。可复制下方命令检查安装。")
 		}
-		fmt.Fprintln(w, "  "+m.Command("doctor"))
-		if !preview && !m.Shadowed && m.Activation != "" {
+		fmt.Fprintln(w, "  "+m.FullCommand("doctor"))
+		if !preview && !activating && !m.Shadowed && m.Activation != "" {
 			fmt.Fprintln(w, "  如当前或新终端找不到短命令，单独执行下方命令，临时追加专用目录到该终端及子进程的 PATH")
 			fmt.Fprintln(w, "  "+m.SourceCommand())
 		}

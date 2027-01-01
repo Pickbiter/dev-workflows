@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"slices"
 	"strings"
 
@@ -79,7 +80,7 @@ func (profiles Profiles) allowedFiles(home string, c skills.Catalog) pins {
 		}
 	}
 	for _, method := range []string{"agents-md", "user-rule", "local-plugin", "session-start"} {
-		for _, version := range []string{c.Version, "0.1.6", "0.1.5", "0.1.4", "0.1.3"} {
+		for _, version := range []string{c.Version, "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3"} {
 			for _, f := range profiles.guidance(home, version, method) {
 				add(f)
 			}
@@ -88,6 +89,15 @@ func (profiles Profiles) allowedFiles(home string, c skills.Catalog) pins {
 	add(activation())
 	add(oldActivation())
 	add(activationFor("0.1.6"))
+	add(activationFor("0.1.7"))
+	for _, f := range storedEntries("0.1.7") {
+		if f.data != nil {
+			add(f)
+		}
+	}
+	if f := launcherFor(baseDir+"/bin", "0.1.7"); f.data != nil {
+		add(f)
+	}
 	for _, f := range legacyCommandFiles() {
 		add(f)
 	}
@@ -177,6 +187,13 @@ func loadLog(home *os.Root, c skills.Catalog, raw []byte, pending bool) (undoLog
 				if _, err := loadLog(home, c, d.Before.Data, false); err != nil {
 					return log, err
 				}
+			}
+		case oldManagerPath():
+			// A migration changes the signed-off historical executable to a
+			// registered Unix forwarder. Rollback performs the inverse transition.
+			if d.Before != nil && !valid[d.Path][hashOf(d.Before)] && !previousManager(hashOf(d.Before)) ||
+				d.After != "" && !valid[d.Path][d.After] && !previousManager(d.After) {
+				return log, fmt.Errorf("旧管理器或兼容入口来源未知")
 			}
 		case managerPath():
 			// Only this executable or a pinned prior release may be restored.
@@ -306,6 +323,31 @@ func (p *Plan) restore(log undoLog, source *image, recovering bool) error {
 			return err
 		}
 	}
+	// Restoring an entry can claim a name that was free at upgrade time
+	// but now belongs to a different command. Recheck after confirmation.
+	for _, step := range b.steps {
+		if step.next != nil && step.Before == nil && (step.Path == sessionBin().name ||
+			step.Path == activation().name || commandEntryPath(step.Path)) {
+			b.protectNames = true
+		}
+	}
+	if b.protectNames && recovering {
+		// An interrupted operation may have restored some of the entries
+		// already. Accept only exact files that are still registered.
+		if im, err := readImage(b.root, statePath); err == nil && im != nil {
+			if current, err := readState(p.catalog, im.Data); err == nil {
+				for _, name := range current.commandNames() {
+					f := launcherFor(path.Dir(name), current.Version)
+					if name == managerPathFor(current.Version) {
+						f.data = nil
+					}
+					if _, err := verifyEntry(b.root, f, 0700, current.Manager); err == nil {
+						b.ownedNames = append(b.ownedNames, name)
+					}
+				}
+			}
+		}
+	}
 	b.cleanup = log.Created
 	if !recovering {
 		return p.stage(previousPath, source, nil)
@@ -326,7 +368,7 @@ func (p *Plan) removeScratch(s step, token string) error {
 		return err
 	}
 	ok := len(im.Data) == 0 || hashOf(im) == s.After || (s.Before != nil && bytes.HasPrefix(s.Before.Data, im.Data))
-	if !ok && (s.Path == managerPath() || isNativeEntry(s.Path)) {
+	if !ok && (s.Path == managerPath() || s.Path == oldManagerPath() || isNativeEntry(s.Path)) {
 		exe, err := executable()
 		ok = err == nil && digest(exe) == s.After && bytes.HasPrefix(exe, im.Data)
 	}
@@ -356,6 +398,7 @@ func (p *Plan) rollbackTarget(log *undoLog, current state) error {
 	if !maps.Equal(current.Profiles, log.Profiles) {
 		return fmt.Errorf("回滚快照的配置目录与当前登记不一致")
 	}
+	b.ownedNames = current.commandNames()
 	wanted := current
 	if log.Command == "optimize" {
 		// The reverse transaction verifies the standalone layout after
@@ -442,6 +485,13 @@ func (p *Plan) rollbackTarget(log *undoLog, current state) error {
 		}
 	}
 	for dir := range missing {
+		// Never re-create a user's personal command directory if they
+		// removed it after disabling a launcher. Old releases did own some.
+		for _, f := range wanted.commandNames() {
+			if path.Dir(f) == dir && !strings.HasPrefix(dir, baseDir+"/") && !slices.Contains(wanted.Dirs, dir) {
+				return fmt.Errorf("原个人命令目录 ~/%s 已移除，未重新创建", dir)
+			}
+		}
 		b.created = append(b.created, dir)
 	}
 	slices.Sort(b.created)

@@ -31,6 +31,11 @@ type step struct {
 
 type batch struct {
 	oldManager       string
+	migrating        *image
+	shellConflict    bool
+	ideLauncher      string
+	protectNames     bool
+	ownedNames       []string
 	pathEdit         *pathEdit
 	profiles         Profiles
 	releasing        map[string]bool

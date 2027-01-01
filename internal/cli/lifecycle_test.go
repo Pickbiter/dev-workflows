@@ -136,7 +136,7 @@ func TestManagerAndDefaultGuidanceRoundTrip(t *testing.T) {
 	if err != nil || !bytes.Equal(data, readLocal(t, home, manager)) {
 		t.Fatal("wrong management binary")
 	}
-	t.Setenv("PATH", filepath.Join(home, ".local/bin"))
+	t.Setenv("PATH", filepath.Join(home, ".dev-workflows/manager"))
 	if !query(t, 0, "doctor").Plan.Manager.OnPath {
 		t.Fatal("missing PATH check")
 	}
@@ -144,7 +144,7 @@ func TestManagerAndDefaultGuidanceRoundTrip(t *testing.T) {
 		t.Fatal("version list missing")
 	}
 	current := tree(t, home)
-	for _, cmd := range [][]string{{"update", "--version", "0.1.7"}, {"uninstall", "--dry-run"}, args, {"doctor"}} {
+	for _, cmd := range [][]string{{"update", "--version", "0.1.8"}, {"uninstall", "--dry-run"}, args, {"doctor"}} {
 		query(t, 0, cmd...)
 		sameTree(t, home, current)
 	}
@@ -375,6 +375,17 @@ func TestCustomProfilesAndLinksAreNeverFollowed(t *testing.T) {
 		t.Skip(err)
 	}
 	before := tree(t, home)
+	r = query(t, 0, args...)
+	if !r.Plan.Manager.Shadowed || r.Plan.Manager.Activation != "" {
+		t.Fatal(r.Plan.Manager)
+	}
+	query(t, 0, "uninstall")
+	sameTree(t, home, before)
+	empty(t, custom)
+	if err := os.Symlink(custom, filepath.Join(home, ".dev-workflows")); err != nil {
+		t.Fatal(err)
+	}
+	before = tree(t, home)
 	query(t, 1, args...)
 	sameTree(t, home, before)
 	empty(t, custom)

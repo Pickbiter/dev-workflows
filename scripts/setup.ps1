@@ -10,7 +10,14 @@ if ($MyInvocation.InvocationName -ne '.') {
         Write-Error 'Check the extracted manager and the user profile before installation.'
         return
     }
-    & $manager setup --shell-setup @args
+    $cmd = Get-Command dev-workflows -ErrorAction SilentlyContinue
+    $session = Get-Variable DevWorkflowsSession016 -Scope Global -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.CommandType -ne 'Application' -and
+        !($cmd.CommandType -eq 'Function' -and $session -and [object]::ReferenceEquals($cmd.ScriptBlock, $session.Value.Block))) {
+        & $manager setup --shell-setup --shell-conflict @args
+    } else {
+        & $manager setup --shell-setup @args
+    }
     if ($LASTEXITCODE -eq 10) {
         $global:LASTEXITCODE = 0
         . (Join-Path $HOME '.dev-workflows\shell\activate.ps1') --after-setup

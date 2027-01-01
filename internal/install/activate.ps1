@@ -2,7 +2,7 @@
 & {
     param($Mode)
     $quiet = $Mode -eq '--startup'
-    $manager = Join-Path $HOME '.local\bin\dev-workflows.exe'
+    $manager = Join-Path $HOME '.dev-workflows\manager\dev-workflows.exe'
     $dir = Join-Path $HOME '.dev-workflows\bin'
     $file = Join-Path $dir 'dev-workflows.exe'
     if ($HOME -ne $env:USERPROFILE -or !(Test-Path -LiteralPath $manager -PathType Leaf)) {
@@ -15,7 +15,7 @@
         if ($quiet) { return }
         $registered = $false
         if ($cmd.CommandType -eq 'Application' -and $cmd.Path -in @(
-            $manager, $file, (Join-Path $HOME 'bin\dev-workflows.exe'),
+            $manager, $file, (Join-Path $HOME '.local\bin\dev-workflows.exe'), (Join-Path $HOME 'bin\dev-workflows.exe'),
             (Join-Path $HOME 'tools\bin\dev-workflows.exe'), (Join-Path $HOME 'scripts\bin\dev-workflows.exe'),
             (Join-Path $HOME 'commands\dev-workflows.exe'))) {
             $PSNativeCommandUseErrorActionPreference = $false
@@ -33,7 +33,7 @@
             Write-Host 'Available on PATH. Run dev-workflows doctor --check-command'
         } else {
             Write-Host 'Existing dev-workflows command preserved. Inspect with Get-Command dev-workflows -All'
-            Write-Host '& "$HOME\.local\bin\dev-workflows.exe" doctor'
+            Write-Host '& "$HOME\.dev-workflows\manager\dev-workflows.exe" doctor'
         }
         return
     }
@@ -52,7 +52,7 @@
         $env:PATH = "$before$sep$dir"
     }
     function global:dev-workflows {
-        $manager = Join-Path $HOME '.local\bin\dev-workflows.exe'
+        $manager = Join-Path $HOME '.dev-workflows\manager\dev-workflows.exe'
         $activate = Join-Path $HOME '.dev-workflows\shell\activate.ps1'
         if ((Test-Path -LiteralPath $manager -PathType Leaf) -and (Test-Path -LiteralPath $activate -PathType Leaf)) {
             & $manager @args

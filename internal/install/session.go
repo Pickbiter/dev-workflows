@@ -21,6 +21,12 @@ var unixSession []byte
 //go:embed activate.ps1
 var windowsSession []byte
 
+//go:embed legacy017/activate.sh
+var unix017 []byte
+
+//go:embed legacy017/activate.ps1
+var windows017 []byte
+
 // Keep the original bytes when checking, upgrading or restoring a 0.1.6 installation.
 //
 //go:embed legacy016/activate.sh
@@ -33,6 +39,11 @@ func activationFor(version string) file {
 	switch version {
 	case "0.1.5":
 		return oldActivation()
+	case "0.1.7":
+		if runtime.GOOS == "windows" {
+			return file{activation().name, windows017}
+		}
+		return file{activation().name, unix017}
 	case "0.1.6":
 		if runtime.GOOS == "windows" {
 			return file{baseDir + "/shell/activate.ps1", windows016}
@@ -78,7 +89,7 @@ func isNativeEntry(name string) bool {
 
 func trustedLauncher(hash string) bool {
 	exe, err := executable()
-	return pinnedManager("0.1.6", hash) || (err == nil && digest(exe) == hash)
+	return previousManager(hash) || (err == nil && digest(exe) == hash)
 }
 
 // Keep path separators and expansions out of a single PATH element.
@@ -169,7 +180,7 @@ func (p *Plan) session(s *state, keep bool) error {
 		var old, next *image
 		var err error
 		if haveBin {
-			old, err = verifyEntry(b.root, f, 0700, b.oldManager)
+			old, err = verifyEntry(b.root, launcherFor(baseDir+"/bin", oldVersion), 0700, b.oldManager)
 			if err != nil {
 				return err
 			}
@@ -209,7 +220,7 @@ func (p Plan) CheckExecutable(home *os.Root, name string) error {
 		return err
 	}
 	var err error
-	if name == managerPath() {
+	if name == p.Manager.Path {
 		return nil
 	}
 	if name == sessionBin().name && p.Manager.Activation != "" {
@@ -227,7 +238,7 @@ func (p Plan) CheckExecutable(home *os.Root, name string) error {
 
 func (p Plan) verifyManager(home *os.Root) error {
 	exe, err := executable()
-	if err != nil || digest(exe) != p.batch.oldManager || matches(home, managerPath(), exe) != nil {
+	if err != nil || digest(exe) != p.batch.oldManager || matches(home, p.Manager.Path, exe) != nil {
 		return fmt.Errorf("当前程序与已安装管理器不同，请从已安装的管理器执行检查")
 	}
 	return nil

@@ -84,7 +84,7 @@ func readImage(home *os.Root, name string) (*image, error) {
 	}
 	limit := int64(1 << 20)
 	switch {
-	case name == managerPath() || isNativeEntry(name):
+	case name == managerPath() || name == oldManagerPath() || isNativeEntry(name):
 		limit = 64 << 20
 	case name == previousPath || name == pendingPath:
 		limit = 128 << 20

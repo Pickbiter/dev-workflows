@@ -20,6 +20,8 @@ type Request struct {
 	ManagerOnly    bool
 	CommandMode    string
 	RecommendFresh bool
+	ShellConflict  bool
+	IDELauncher    string
 }
 
 // Prepare never creates a directory, acquires a lock, launches a client,
@@ -28,7 +30,7 @@ func Prepare(home *os.Root, c skills.Catalog, req Request) Plan {
 	p := Plan{catalog: c}
 	p.start(home, req.Command)
 	p.conflict(p.prepare(req))
-	if p.Conflicts == 0 && len(p.batch.steps) > 0 && !p.batch.recovering {
+	if p.Conflicts == 0 && len(p.batch.steps) > 0 && (!p.batch.recovering || p.batch.protectNames) {
 		p.conflict(p.batch.checkTargets(true))
 	}
 	return p
@@ -37,6 +39,10 @@ func Prepare(home *os.Root, c skills.Catalog, req Request) Plan {
 func (p *Plan) prepare(req Request) error {
 	b, c := p.batch, p.catalog
 	home := b.root
+	b.shellConflict, b.ideLauncher = req.ShellConflict, req.IDELauncher
+	if req.IDELauncher != "" && (!ValidIDELauncher(req.IDELauncher) || req.Command != "install" && req.Command != "update") {
+		return fmt.Errorf("IDE 启动入口仅支持安装或升级时选择 vscode、cursor、all 或 off")
+	}
 	if mode := req.CommandMode; mode != "" {
 		if !ValidCommandMode(mode) {
 			return fmt.Errorf("当前系统不支持命令入口 %q", mode)
@@ -178,6 +184,14 @@ func (p *Plan) prepare(req Request) error {
 	}
 	p.conflict(p.commandEntry(&s, req.CommandMode, keep && managed, im == nil && managed))
 	p.conflict(p.session(&s, keep && managed))
+	if s.Guidance[adapters.Codex] == "session-start" && !slices.Contains(req.Tools, adapters.Codex) && keep && req.Command != "doctor" {
+		if req.Command == "update" && s.Version != c.Version {
+			s.HookVersion = s.guidanceVersion(adapters.Codex)
+		}
+		if s.HookVersion != "" && !slices.Contains(s.modes(), "local-bin") {
+			return fmt.Errorf("旧版 Codex 钩子仍依赖原管理器路径，请在升级范围中包含 codex")
+		}
+	}
 	if req.Command == "update" && s.Version != c.Version && s.Guidance[adapters.Cursor] == "local-plugin" && !slices.Contains(req.Tools, adapters.Cursor) {
 		s.CursorVersion = s.guidanceVersion(adapters.Cursor)
 	}

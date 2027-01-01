@@ -48,7 +48,7 @@ class InstallationGuide(unittest.TestCase):
         cli = (ROOT / "docs/cli.md").read_text("utf-8")
         for mode in ("auto", "off", "recommended", "temporary", "zsh", "zsh-login", "bash", "bash-login",
                      "pwsh", "powershell", "user-path",
-                     "tools-bin", "scripts-bin", "commands", "environment"):
+                     "local-bin", "tools-bin", "scripts-bin", "commands", "environment"):
             self.assertIn(f"`c {mode}`", guide)
             self.assertIn(f"`{mode}`", cli)
 
@@ -58,7 +58,7 @@ class InstallationGuide(unittest.TestCase):
             for token in ("`c 1`", "`c 2`", "`c 3`", "exec --"):
                 self.assertIn(token, text, doc)
         guide = GUIDE.read_text("utf-8")
-        self.assertIn("0.1.0 至 0.1.6", guide)
+        self.assertIn("0.1.0 至 0.1.7", guide)
         self.assertIn("`c zsh,bash`", guide)
         self.assertIn("--command-mode recommended", guide)
         self.assertIn("`.bash_login`", guide)
@@ -66,6 +66,26 @@ class InstallationGuide(unittest.TestCase):
         usage = (ROOT / "docs/usage.md").read_text("utf-8")
         self.assertIn('exec -- /bin/sh -c', usage)
         self.assertIn("exec -- powershell.exe -NoProfile", usage)
+
+    def test_private_manager_conflicts_and_scoped_checks(self):
+        for doc in ("README.md", "README.en.md", "docs/quickstart.md", "docs/usage.md"):
+            with self.subTest(doc=doc):
+                text = (ROOT / doc).read_text("utf-8")
+                for token in (".dev-workflows/manager/dev-workflows", r".dev-workflows\manager\dev-workflows.exe",
+                              "i vscode", "i cursor", "i all", ".dev-workflows/launchers/", "--environment ide"):
+                    self.assertIn(token, text)
+                for _, cmd in BLOCK.findall(text):
+                    self.assertNotIn("$HOME/.local/bin/dev-workflows", cmd)
+                    self.assertNotIn(r"$HOME\.local\bin\dev-workflows.exe", cmd)
+        guide = GUIDE.read_text("utf-8")
+        self.assertIn("update --command-mode off --dry-run", guide)
+        self.assertIn("同名冲突", guide)
+        usage = (ROOT / "docs/usage.md").read_text("utf-8")
+        for scope in ("terminal", "script", "ide-terminal", "ide"):
+            self.assertIn(f"doctor --check-command --environment {scope}`", usage)
+        cli = (ROOT / "docs/cli.md").read_text("utf-8")
+        for value in ("--ide-launcher", "commandConflict", "privateOnly", "disable-planned", "disabled", "disable-failed", "compat"):
+            self.assertIn(value, cli)
 
     def test_each_target_has_one_automatic_checksum(self):
         commands = [cmd for _, cmd in BLOCK.findall(GUIDE.read_text("utf-8")) if "SHA256SUMS" in cmd]

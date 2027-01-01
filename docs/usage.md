@@ -4,7 +4,9 @@
 
 ## 安装后从哪里开始
 
-在解压目录按终端选择 `source ./setup.zsh`、`source ./setup.bash` 或 PowerShell 的 `. .\setup.ps1`。输入 `d` 看路径，输入 `y` 安装。安装后可以切换到任意目录，直接核对版本。
+在解压目录按终端选择 `source ./setup.zsh`、`source ./setup.bash` 或 PowerShell 的 `. .\setup.ps1`。输入 `d` 看路径，输入 `y` 安装。如果安装脚本确认当前终端已启用，切换到任意目录核对版本。
+
+**看到同名冲突或只装了私有管理器时**，保留原来的短命令。下文调用本工作流时，macOS 和 Linux 把程序名换成 `"$HOME/.dev-workflows/manager/dev-workflows"`，Windows PowerShell 用 `& "$HOME\.dev-workflows\manager\dev-workflows.exe"`。先用完整路径运行 `doctor`，可以直接在客户端使用技能。
 
 ```sh
 dev-workflows version
@@ -12,7 +14,7 @@ dev-workflows version
 
 首次向导的 `c 1` 预览推荐入口，`c 2` 仅临时启用，`c 3` 保留管理器和技能。已有用户重新打开向导会沿用原有选择。想保留原转发程序并增加 Bash 支持时选 `c bash`。新建登录入口前会检查 `.bash_profile`、`.bash_login` 和 `.profile`，避免改变文件加载顺序。
 
-看到 `0.1.7` 后，再查实际安装范围。
+看到 `0.1.8` 后，再查实际安装范围。
 
 ```sh
 dev-workflows doctor
@@ -32,6 +34,15 @@ dev-workflows doctor --check-command
 
 看到“独立子进程 · 通过”表示当前进程能找到并启动已登记的命令。安装状态和命令查找各自独立。完整路径运行 `doctor` 成功说明安装文件通过检查。若加上 `--check-command` 后返回 `1` 并显示“当前进程 PATH · 未找到”，只需在该环境启用命令或继续使用完整路径。
 
+要让诊断结果标明运行位置，可按下表分别执行。`--environment` 只给本次检查标注来源，不能模拟另一种环境。未测项显示“待验证”，下次运行不会复用旧的通过记录。
+
+| 运行位置 | 在该环境内执行 |
+|---|---|
+| 关闭安装窗口后新开的交互或登录终端 | `dev-workflows doctor --check-command --environment terminal` |
+| 独立运行的脚本、定时任务 | `dev-workflows doctor --check-command --environment script` |
+| IDE 新建的集成终端 | `dev-workflows doctor --check-command --environment ide-terminal` |
+| IDE 直接启动的进程任务 | `dev-workflows doctor --check-command --environment ide` |
+
 **脚本**　macOS 和 Linux 可绕开终端函数，直接验证可执行入口。
 
 ```sh
@@ -41,7 +52,7 @@ env dev-workflows version
 也可以在运行脚本的同一环境中使用 Python。Windows 将 `python3` 换成 `py -3`。
 
 ```sh
-python3 -c "import subprocess; subprocess.run(['dev-workflows', 'doctor', '--check-command'], check=True)"
+python3 -c "import subprocess; subprocess.run(['dev-workflows', 'doctor', '--check-command', '--environment', 'script'], check=True)"
 ```
 
 **IDE 进程任务**　在支持外部工具或进程任务的 IDE 中，用以下参数运行一次。集成终端读过启动文件，IDE 任务可能没有读过，两个结果需要分别核对。
@@ -50,33 +61,49 @@ python3 -c "import subprocess; subprocess.run(['dev-workflows', 'doctor', '--che
 |---|---|
 | 类型 | 直接启动进程，例如 VS Code 的 `process` |
 | 程序 | `dev-workflows` |
-| 参数 | 两个独立参数 `doctor`、`--check-command` |
+| 参数 | 四个独立参数 `doctor`、`--check-command`、`--environment`、`ide` |
 | 工作目录 | 任意可访问的项目目录 |
 | 预期 | 退出码 `0`，输出“独立子进程 · 通过” |
 
 ### 独立脚本和 IDE 缺少命令目录时
 
-**先用短命令验证。** 安装时已有 `~/.local/bin` 或安全的 `~/bin` 在 PATH 里，使用同一目录的独立进程也能直接运行。新登录终端、非登录终端和桌面启动的 IDE 可能使用不同的环境。请完全退出 IDE，再打开并运行上面的进程任务。关闭一个窗口可能仍保留原进程。
+**先确认没有同名冲突。** 若推荐安装已在 `~/.local/bin` 或 `~/bin` 注册转发入口，使用同一目录的独立进程也能直接运行。新登录终端、非登录终端和桌面启动的 IDE 可能使用不同的环境。请完全退出 IDE，再打开并运行上面的进程任务。关闭一个窗口可能仍保留原进程。
+
+**需要经常独立启动编辑器时**，在安装向导输入 `i vscode`、`i cursor` 或 `i all`，可和 `c 1` 一起使用。已安装的用户也可在解压目录预览 `./dev-workflows update --ide-launcher all --dry-run`，确认后去掉 `--dry-run` 执行。Windows 把程序名换成 `.\dev-workflows.exe`。
+
+| 系统 | 安装后从 `~/.dev-workflows/launchers/` 运行 | 查找编辑器的位置 |
+|---|---|---|
+| macOS | `VS Code.command` 或 `Cursor.command` | `/Applications`、`~/Applications` |
+| Linux | `VS Code.sh` 或 `Cursor.sh` | 当前 PATH 中的 `code`、`cursor` |
+| Windows PowerShell | `VS Code.ps1` 或 `Cursor.ps1` | 用户或系统常用的应用安装目录 |
+
+例如在 macOS 上完全退出编辑器，再执行下面的命令启动新实例。
+
+```sh
+"$HOME/.dev-workflows/launchers/VS Code.command"
+```
+
+启动后分别复测集成终端和进程任务。启动脚本调用管理器的 `exec --`，不会改写用户的 `settings.json`、`tasks.json` 或工作区。要撤销，向导中选择 `i off` 并确认。个人启动脚本或 IDE 任务如果重新设置 PATH，请在任务中直接使用管理器完整路径。
 
 **若目标环境缺少命令目录**，可以给本次任务单独提供 PATH。以下命令从完整路径启动真实的 `sh`，脚本内部直接使用 `dev-workflows`。
 
 ```sh
-"$HOME/.local/bin/dev-workflows" exec -- /bin/sh -c 'dev-workflows doctor --check-command'
+"$HOME/.dev-workflows/manager/dev-workflows" exec -- /bin/sh -c 'dev-workflows doctor --check-command'
 ```
 
 要运行自己的脚本，把 `/bin/sh -c '…'` 换成 `/bin/sh "/你的目录/任务.sh"` 或 `python3 "/你的目录/任务.py"`。PowerShell 也可以启动一个不读取个人 Profile 的子进程。
 
 ```powershell
-& "$HOME\.local\bin\dev-workflows.exe" exec -- powershell.exe -NoProfile -Command "dev-workflows doctor --check-command"
+& "$HOME\.dev-workflows\manager\dev-workflows.exe" exec -- powershell.exe -NoProfile -Command "dev-workflows doctor --check-command"
 ```
 
 例如，在 macOS 上彻底退出 VS Code 后，可用以下命令单独启动它。实际安装位置不同，请将程序路径换成自己的路径。
 
 ```sh
-"$HOME/.local/bin/dev-workflows" exec -- "/Applications/Visual Studio Code.app/Contents/MacOS/Code"
+"$HOME/.dev-workflows/manager/dev-workflows" exec -- "/Applications/Visual Studio Code.app/Contents/MacOS/Code"
 ```
 
-如果只需要在 IDE 中执行一项任务，也可以把任务的程序设为管理器的实际绝对路径，依次传入 `exec`、`--`、`dev-workflows`、`doctor`、`--check-command`。启动其他脚本时，把最后三项换成解释器及脚本参数。图形界面的路径栏不一定展开 `~` 或环境变量。以上做法无需修改项目配置。
+如果只需在 IDE 中执行一个管理命令，也可以把任务的程序设为管理器的实际绝对路径，参数填 `doctor`。启动其他脚本时，依次传入 `exec`、`--`、解释器及脚本参数。图形界面的路径栏不一定展开 `~` 或环境变量。以上做法无需修改项目配置。
 
 `exec --` 只补充本次程序及其子进程的环境，原参数直接传给程序。请只启动自己信任的程序。它不会覆盖已有同名命令。使用了 `c off` 且没有可用入口时，请直接用完整路径。若任务自行清空 PATH、位于远端或容器中，需在目标环境单独核对。通过 `exec --` 验证成功只说明本次启动成功，独立启动时的直接调用仍需另行验证。
 
@@ -181,7 +208,7 @@ Windows 在原目录运行 `py -3 -B tests\check-request.py "副本目录的完�
 ## 遇到问题时
 
 - **文件复核成功，目标客户端没有技能**。检查结果中是否列出了该客户端。在解压目录明确运行 `./dev-workflows doctor --tool codex --pack all`，按实际客户端和能力包替换参数。默认 `doctor` 只优先查看已有登记。若出现自定义目录提示，核对 `CODEX_HOME` 或 `CLAUDE_CONFIG_DIR`。新用户可在向导用 `l custom` 选择已存在的个人目录，已有登记要沿用原环境。
-- **新终端找不到管理器**。Zsh 或 Bash 加载 `source "$HOME/.dev-workflows/shell/activate.sh"`，Windows PowerShell 加载 `. "$HOME\.dev-workflows\shell\activate.ps1"`。有同名冲突时请保留原命令并使用完整路径。macOS 或 Linux 用 `"$HOME/.local/bin/dev-workflows" doctor`，Windows PowerShell 用 `& "$HOME\.local\bin\dev-workflows.exe" doctor`。仅使用已安装技能时可以继续在客户端操作。
+- **新终端找不到管理器**。Zsh 或 Bash 加载 `source "$HOME/.dev-workflows/shell/activate.sh"`，Windows PowerShell 加载 `. "$HOME\.dev-workflows\shell\activate.ps1"`。有同名冲突时请保留原命令并使用完整路径。macOS 或 Linux 用 `"$HOME/.dev-workflows/manager/dev-workflows" doctor`，Windows PowerShell 用 `& "$HOME\.dev-workflows\manager\dev-workflows.exe" doctor`。仅使用已安装技能时可以继续在客户端操作。
 - **Cursor 发现多份相同技能**。先用 `./dev-workflows optimize --dry-run` 查看可整理的同版本独立副本，整理会移除对应的独立副本并替换上次快照。需要保留上次回滚机会时先停在预览。用户手写技能请保留并单独检查。
 - **菜单里没有对应技能**。确认装了目标能力包，在解压目录执行 `./dev-workflows doctor --tool codex --pack engineering` 等诊断命令。重开本地会话，Cursor 可先运行 `Developer: Reload Window`。共享目录、工作区同名技能和组织策略都会影响可见性。
 - **自然语言选错技能**。在新会话显式选中目标技能，以同一条请求复测。检查实际加载记录，分开记录自动选择和显式调用的结果。

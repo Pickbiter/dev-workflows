@@ -7,7 +7,7 @@ import (
 )
 
 func TestPreviousManagerMustMatchThisPlatform(t *testing.T) {
-	for version, raw := range map[string][]byte{"0.1.3": managerPins013, "0.1.4": managerPins014, "0.1.5": managerPins015, "0.1.6": managerPins016} {
+	for version, raw := range map[string][]byte{"0.1.3": managerPins013, "0.1.4": managerPins014, "0.1.5": managerPins015, "0.1.6": managerPins016, "0.1.7": managerPins017} {
 		var platforms map[string][]string
 		if err := json.Unmarshal(raw, &platforms); err != nil || len(platforms) != 6 {
 			t.Fatal(version, err)
@@ -45,6 +45,12 @@ func TestLegacyManagerWithUnknownBuildIsPreserved(t *testing.T) {
 	}
 	s, err := readState(c, raw)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := home.MkdirAll(".local/bin", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := home.Rename(managerPath(), oldManagerPath()); err != nil {
 		t.Fatal(err)
 	}
 	s.Version = "0.1.3"
